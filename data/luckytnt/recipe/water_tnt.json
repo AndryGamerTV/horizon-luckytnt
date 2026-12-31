@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "PWP",
+    "WTW",
+    "PWP"
+  ],
+  "key": {
+    "P": "minecraft:prismarine",
+    "W": "minecraft:water_bucket",
+    "T": "minecraft:tnt"
+  },
+  "result": {
+    "id": "luckytnt:water_tnt",
+    "count": 1
+  }
+}

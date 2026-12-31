@@ -1,0 +1,14 @@
+{
+  "block.luckytnt.tnt_x5": "TNT x5",
+  "block.luckytnt.tnt_x20": "TNT x20",
+  "block.luckytnt.nuclear_tnt": "Nuclear TNT",
+  "block.luckytnt.cluster_tnt": "Cluster TNT",
+  "block.luckytnt.lava_tnt": "Lava TNT",
+  "block.luckytnt.ice_tnt": "Ice TNT",
+  "block.luckytnt.water_tnt": "Water TNT",
+  "block.luckytnt.tunnel_tnt": "Tunnel TNT",
+  "block.luckytnt.meteor_tnt": "Meteor TNT",
+  "block.luckytnt.lightning_tnt": "Lightning TNT",
+  "block.luckytnt.bouncy_tnt": "Bouncy TNT",
+  "block.luckytnt.obsidian_buster": "Obsidian Buster"
+}

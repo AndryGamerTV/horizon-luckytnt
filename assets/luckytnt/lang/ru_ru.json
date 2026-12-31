@@ -1,0 +1,14 @@
+{
+  "block.luckytnt.tnt_x5": "ТНТ x5",
+  "block.luckytnt.tnt_x20": "ТНТ x20",
+  "block.luckytnt.nuclear_tnt": "Ядерный ТНТ",
+  "block.luckytnt.cluster_tnt": "Кассетный ТНТ",
+  "block.luckytnt.lava_tnt": "Лавовый ТНТ",
+  "block.luckytnt.ice_tnt": "Ледяной ТНТ",
+  "block.luckytnt.water_tnt": "Водяной ТНТ",
+  "block.luckytnt.tunnel_tnt": "Тоннельный ТНТ",
+  "block.luckytnt.meteor_tnt": "Метеоритный ТНТ",
+  "block.luckytnt.lightning_tnt": "Грозовой ТНТ",
+  "block.luckytnt.bouncy_tnt": "Прыгучий ТНТ",
+  "block.luckytnt.obsidian_buster": "Разрушитель обсидиана"
+}

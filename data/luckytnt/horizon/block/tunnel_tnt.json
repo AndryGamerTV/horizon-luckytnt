@@ -1,0 +1,8 @@
+{
+  "template": "minecraft:stone",
+  "properties": {
+    "hardness": 0.2,
+    "resistance": 0.0,
+    "sound": "grass"
+  }
+}

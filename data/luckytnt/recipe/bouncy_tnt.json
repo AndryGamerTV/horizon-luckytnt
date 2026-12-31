@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "SSS",
+    "STS",
+    "SSS"
+  ],
+  "key": {
+    "S": "minecraft:slime_ball",
+    "T": "minecraft:tnt"
+  },
+  "result": {
+    "id": "luckytnt:bouncy_tnt",
+    "count": 1
+  }
+}

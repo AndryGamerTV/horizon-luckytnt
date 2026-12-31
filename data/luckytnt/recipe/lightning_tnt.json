@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "C C",
+    "CTC",
+    "RCR"
+  ],
+  "key": {
+    "C": "minecraft:copper_ingot",
+    "T": "minecraft:tnt",
+    "R": "minecraft:lightning_rod"
+  },
+  "result": {
+    "id": "luckytnt:lightning_tnt",
+    "count": 1
+  }
+}
