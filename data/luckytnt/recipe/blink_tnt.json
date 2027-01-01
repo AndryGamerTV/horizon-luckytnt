@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "#G#",
+    "GKG",
+    "#G#"
+  ],
+  "key": {
+    "#": "minecraft:sand",
+    "G": "minecraft:gunpowder",
+    "K": "minecraft:ghast_tear"
+  },
+  "result": {
+    "id": "luckytnt:chunk_tnt",
+    "count": 3
+  }
+}

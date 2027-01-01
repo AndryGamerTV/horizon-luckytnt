@@ -1,8 +1,0 @@
-{
-  "parent": "minecraft:block/cube_bottom_top",
-  "textures": {
-    "top": "luckytnt:block/creeper_tnt_top",
-    "bottom": "luckytnt:block/creeper_tnt_bottom",
-    "side": "luckytnt:block/creeper_tnt_side"
-  }
-}

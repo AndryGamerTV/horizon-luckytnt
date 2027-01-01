@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "#G#",
+    "G G",
+    "#G#"
+  ],
+  "key": {
+    "#": "minecraft:tnt",
+    "G": "minecraft:gunpowder"
+  },
+  "result": {
+    "id": "luckytnt:cluster_tnt",
+    "count": 2
+  }
+}

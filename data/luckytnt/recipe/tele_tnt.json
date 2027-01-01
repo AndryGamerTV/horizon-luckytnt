@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "#G#",
+    "GEG",
+    "#G#"
+  ],
+  "key": {
+    "#": "minecraft:sand",
+    "G": "minecraft:gunpowder",
+    "E": "minecraft:ender_pearl"
+  },
+  "result": {
+    "id": "luckytnt:tele_tnt",
+    "count": 2
+  }
+}

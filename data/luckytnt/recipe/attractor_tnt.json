@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "#G#",
+    "GDG",
+    "#G#"
+  ],
+  "key": {
+    "#": "minecraft:obsidian",
+    "G": "minecraft:gunpowder",
+    "D": "minecraft:dragon_breath"
+  },
+  "result": {
+    "id": "luckytnt:attractor_tnt",
+    "count": 2
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "#G#",
+    "GSG",
+    "#G#"
+  ],
+  "key": {
+    "#": "minecraft:sand",
+    "G": "minecraft:gunpowder",
+    "S": "minecraft:shears"
+  },
+  "result": {
+    "id": "luckytnt:rainbow_tnt",
+    "count": 2
+  }
+}

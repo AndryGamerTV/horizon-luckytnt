@@ -1,8 +1,0 @@
-{
-  "parent": "minecraft:block/cube_bottom_top",
-  "textures": {
-    "top": "luckytnt:block/horse_tnt_top",
-    "bottom": "luckytnt:block/horse_tnt_bottom",
-    "side": "luckytnt:block/horse_tnt_side"
-  }
-}

@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "#G#",
+    "GOG",
+    "#G#"
+  ],
+  "key": {
+    "#": "minecraft:sand",
+    "G": "minecraft:gunpowder",
+    "O": "minecraft:golden_apple"
+  },
+  "result": {
+    "id": "luckytnt:restore_tnt",
+    "count": 2
+  }
+}

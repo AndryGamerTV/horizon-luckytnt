@@ -1,8 +1,0 @@
-{
-  "parent": "minecraft:block/cube_bottom_top",
-  "textures": {
-    "top": "luckytnt:block/prismarine_tnt_top",
-    "bottom": "luckytnt:block/prismarine_tnt_bottom",
-    "side": "luckytnt:block/prismarine_tnt_side"
-  }
-}

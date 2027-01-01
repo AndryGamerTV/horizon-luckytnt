@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "#G#",
+    "G G",
+    "#G#"
+  ],
+  "key": {
+    "#": "minecraft:obsidian",
+    "G": "minecraft:gunpowder"
+  },
+  "result": {
+    "id": "luckytnt:otower_tnt",
+    "count": 2
+  }
+}

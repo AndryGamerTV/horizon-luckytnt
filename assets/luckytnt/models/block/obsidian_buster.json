@@ -1,8 +1,0 @@
-{
-  "parent": "minecraft:block/cube_bottom_top",
-  "textures": {
-    "top": "luckytnt:block/obsidian_buster_top",
-    "bottom": "luckytnt:block/obsidian_buster_bottom",
-    "side": "luckytnt:block/obsidian_buster_side"
-  }
-}

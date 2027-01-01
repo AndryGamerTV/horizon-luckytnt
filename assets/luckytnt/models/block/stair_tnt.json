@@ -1,8 +1,0 @@
-{
-  "parent": "minecraft:block/cube_bottom_top",
-  "textures": {
-    "top": "luckytnt:block/stair_tnt_top",
-    "bottom": "luckytnt:block/stair_tnt_bottom",
-    "side": "luckytnt:block/stair_tnt_side"
-  }
-}

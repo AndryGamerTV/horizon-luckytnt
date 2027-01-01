@@ -1,8 +1,6 @@
 {
-  "parent": "minecraft:block/cube_bottom_top",
+  "parent": "minecraft:block/cube_all",
   "textures": {
-    "top": "luckytnt:block/lava_tnt_top",
-    "bottom": "luckytnt:block/lava_tnt_bottom",
-    "side": "luckytnt:block/lava_tnt_side"
+    "all": "luckytnt:block/lava_tnt"
   }
 }

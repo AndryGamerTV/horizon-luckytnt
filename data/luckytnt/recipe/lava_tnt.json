@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "#G#",
+    "GLG",
+    "#G#"
+  ],
+  "key": {
+    "#": "minecraft:sand",
+    "G": "minecraft:gunpowder",
+    "L": "minecraft:lava_bucket"
+  },
+  "result": {
+    "id": "luckytnt:lava_tnt",
+    "count": 2
+  }
+}

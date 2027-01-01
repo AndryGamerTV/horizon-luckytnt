@@ -1,8 +1,0 @@
-{
-  "parent": "minecraft:block/cube_bottom_top",
-  "textures": {
-    "top": "luckytnt:block/bedrock_peeler_top",
-    "bottom": "luckytnt:block/bedrock_peeler_bottom",
-    "side": "luckytnt:block/bedrock_peeler_side"
-  }
-}

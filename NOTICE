@@ -1,16 +1,6 @@
-# Third-Party Notices
-
-This mod (`Lucky TNT` for Horizon) is licensed under the MIT License.
-The custom open-source TNT blocks in the `Open TNT Blocks` creative tab use code concepts and real MIT-licensed block textures from:
-
-1. **WeirdTNT** — https://github.com/mackeyScott/WeirdTNT  
-   License: **MIT License**, Copyright (c) 2025 mackeyScott  
-   Blocks & textures: `attractor_tnt`, `blink_tnt`, `bnt`, `book_tnt`, `breach_tnt`, `chunk_tnt`, `wt_cluster_tnt`, `gravity_tnt`, `wt_lava_tnt`, `wt_lightning_tnt`, `otower_tnt`, `wt_rainbow_tnt`, `randomise_tnt`, `repulsor_tnt`, `restore_tnt`, `tele_tnt`, `wt_water_tnt`.
-
-2. **more-tnt** — https://github.com/Mingli29M/more-tnt  
-   License: **MIT License**, Copyright (c) 2026 mingli29  
-   Blocks & textures: `automatic_tnt`, `mt_cluster_tnt`, `condensed_tnt`, `fire_tnt`, `grass_tnt`, `sculk_sensor_tnt`, `mt_sculk_tnt`, `small_tnt`, `underwater_tnt`, `mt_water_tnt`.
-
-3. **MoniTNT** — https://github.com/Derec-Mods/MoniTNT  
-   License: **MIT License**, Copyright (c) 2025 Derek Chen  
-   Blocks & textures: `moni_tnt`, `moni_bomb`.
+WeirdTNT (Horizon 26.4.1 Port)
+==============================
+Ported to Horizon native mod API 0.2 from:
+https://github.com/mackeyScott/WeirdTNT
+Original author: mackeyScott
+License: MIT License (Copyright (c) 2025 mackeyScott)

@@ -1,19 +1,34 @@
-# Lucky TNT Blocks (Horizon) v0.5.0
+# Weird TNT (Horizon 26.4.1 Port)
 
-Pure **TNT blocks** mod (`api = "0.2"`, MIT) for **Horizon 26.4.1** — **229 TNT blocks** across two creative tabs (all throwable dynamite sticks removed):
+Faithful Rust port (`api = "0.2"`, MIT) of **[mackeyScott/WeirdTNT](https://github.com/mackeyScott/WeirdTNT)** for **Horizon 26.4.1**.
 
-## Creative Tabs
-1. **`Lucky TNT (200)`** — 200 custom TNT blocks across 10 categories (`power`, `nuke`, `cluster`, `element`, `biome`, `build`, `mine`, `mob`, `weather`, `chaos`)
-2. **`Open TNT Blocks (29)`** — 29 real **MIT-licensed** TNT blocks with original textures:
-   - **[mackeyScott/WeirdTNT](https://github.com/mackeyScott/WeirdTNT) (MIT, 17 blocks):** `attractor_tnt`, `blink_tnt`, `bnt`, `book_tnt`, `breach_tnt`, `chunk_tnt`, `wt_cluster_tnt`, `gravity_tnt`, `wt_lava_tnt`, `wt_lightning_tnt`, `otower_tnt`, `wt_rainbow_tnt`, `randomise_tnt`, `repulsor_tnt`, `restore_tnt`, `tele_tnt`, `wt_water_tnt`
-   - **[Mingli29M/more-tnt](https://github.com/Mingli29M/more-tnt) (MIT, 10 blocks):** `automatic_tnt` (auto-primes on place!), `mt_cluster_tnt`, `condensed_tnt`, `fire_tnt`, `grass_tnt`, `sculk_sensor_tnt` (triggers when stepped on!), `mt_sculk_tnt`, `small_tnt`, `underwater_tnt`, `mt_water_tnt`
-   - **[Derec-Mods/MoniTNT](https://github.com/Derec-Mods/MoniTNT) (MIT, 2 blocks):** `moni_tnt`, `moni_bomb`
+All previously generated custom TNTs, dynamites, and detonator have been removed — this mod contains **only the 17 original WeirdTNT blocks** with their real textures, real crafting recipes, and ported behaviors.
+
+## All 17 WeirdTNT Blocks (`Weird TNT` Creative Tab)
+| ID | Name | Behavior |
+|----|------|----------|
+| `attractor_tnt` | Attractor TNT | Pulls entities inward during 80-tick fuse, then explodes |
+| `blink_tnt` | Blink TNT | Teleports nearby entities randomly far away |
+| `bnt` | BNT | Spawns 25 bees |
+| `book_tnt` | Book TNT | Scatters 10 books outward and explodes |
+| `breach_tnt` | Breach TNT | Fast 5-tick breach explosion |
+| `chunk_tnt` | Chunk TNT | Clears the 16×16 chunk slice |
+| `cluster_tnt` | Cluster TNT | Delayed diamond cluster of secondary explosions |
+| `gravity_tnt` | GraviTNT | Launches nearby entities skyward |
+| `lava_tnt` | Lava TNT | Fills Manhattan diamond (r=4) with lava |
+| `lightning_tnt` | Lightning TNT | Strikes expanding rings of lightning bolts |
+| `otower_tnt` | Obsidian Chunk TNT | Fills chunk slice with obsidian |
+| `rainbow_tnt` | Rainbow TNT | Places rainbow wool & spawns sheep |
+| `randomise_tnt` | Randomise TNT | Shuffles solid blocks (skips air/bedrock/chests/glass/doors) |
+| `repulsor_tnt` | Repulsor TNT | Blasts nearby entities outward & upward |
+| `restore_tnt` | Restore TNT | Restores the last destroyed snapshot (or fills terrain mound) |
+| `tele_tnt` | Teleporting TNT | Teleports itself every 5 ticks during fuse, then explodes |
+| `water_tnt` | Water TNT | Fills Manhattan diamond (r=4) with water |
 
 ## Commands
-- `/ltnt list` — overview & pack names
-- `/ltnt give <id>` — give any TNT block (or `detonator`)
-- `/ltnt pack <category|open>` — give an entire category pack
-- `/ltnt random` — random TNT block
-- `/ltnt undo` — restore the last saved explosion snapshot
+- `/weirdtnt list` — list all 17 TNT IDs
+- `/weirdtnt give` — give all 17 WeirdTNT blocks
+- `/weirdtnt give <id>` — give a specific block
 
-See `NOTICE` for full MIT license attribution.
+## Credits & License
+Original mod: [mackeyScott/WeirdTNT](https://github.com/mackeyScott/WeirdTNT) — Copyright (c) 2025 mackeyScott, **MIT License**.

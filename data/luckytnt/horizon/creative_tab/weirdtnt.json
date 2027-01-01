@@ -1,0 +1,23 @@
+{
+  "title": "Weird TNT",
+  "icon": "luckytnt:attractor_tnt",
+  "items": [
+    "luckytnt:attractor_tnt",
+    "luckytnt:blink_tnt",
+    "luckytnt:bnt",
+    "luckytnt:book_tnt",
+    "luckytnt:breach_tnt",
+    "luckytnt:chunk_tnt",
+    "luckytnt:cluster_tnt",
+    "luckytnt:gravity_tnt",
+    "luckytnt:lava_tnt",
+    "luckytnt:lightning_tnt",
+    "luckytnt:otower_tnt",
+    "luckytnt:rainbow_tnt",
+    "luckytnt:randomise_tnt",
+    "luckytnt:repulsor_tnt",
+    "luckytnt:restore_tnt",
+    "luckytnt:tele_tnt",
+    "luckytnt:water_tnt"
+  ]
+}
