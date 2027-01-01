@@ -1,15 +1,19 @@
-# Lucky TNT & Dynamite (Horizon) v0.4.0
+# Lucky TNT Blocks (Horizon) v0.5.0
 
-Clean-room Rust native mod (`api = "0.2"`, MIT) for **Horizon 26.4.1**.
+Pure **TNT blocks** mod (`api = "0.2"`, MIT) for **Horizon 26.4.1** — **229 TNT blocks** across two creative tabs (all throwable dynamite sticks removed):
 
-## Features
-- **200 unique TNT blocks** in the **Lucky TNT (200)** creative tab (`power`, `nuke`, `cluster`, `element`, `biome`, `build`, `mine`, `mob`, `weather`, `chaos`)
-- **13 real open-source throwable dynamites & bombs** (replacing the old procedural dynamites) in the **Lucky Dynamite** tab, using real MIT/CC0 textures & concepts:
-  - From [Sparkierkan7/more_explosives_mod](https://github.com/Sparkierkan7/more_explosives_mod) (MIT): `dynamite`, `dynamite_bomb`, `dynamite_pack`, `firecracker`, `gunpowder_bomb`, `gunpowder_pack`, `gunpowder_depth_charge`, `gunpowder_shrapnel_stick`, `incendiary_bomb`, `incendiary_pack`, `cast_iron_gunpowder_bomb`
-  - From [DanikingMC/ThrowableDynamite](https://github.com/DanikingMC/ThrowableDynamite) (CC0-1.0): `small_throwable_dynamite`
-  - From [philkisters/dynamiteMinecraftMod](https://github.com/philkisters/dynamiteMinecraftMod) (CC0-1.0): `strong_dynamite`
-- **Remote Detonator** (`luckytnt:detonator`) — triggers all active primed TNTs
-- **WeirdTNT-inspired physics:** Vortex/Black Hole pull, Repulsor blast, Blink teleport, Randomise block shuffle, `/ltnt undo` restore
-- **EN / RU / UK** translations
+## Creative Tabs
+1. **`Lucky TNT (200)`** — 200 custom TNT blocks across 10 categories (`power`, `nuke`, `cluster`, `element`, `biome`, `build`, `mine`, `mob`, `weather`, `chaos`)
+2. **`Open TNT Blocks (29)`** — 29 real **MIT-licensed** TNT blocks with original textures:
+   - **[mackeyScott/WeirdTNT](https://github.com/mackeyScott/WeirdTNT) (MIT, 17 blocks):** `attractor_tnt`, `blink_tnt`, `bnt`, `book_tnt`, `breach_tnt`, `chunk_tnt`, `wt_cluster_tnt`, `gravity_tnt`, `wt_lava_tnt`, `wt_lightning_tnt`, `otower_tnt`, `wt_rainbow_tnt`, `randomise_tnt`, `repulsor_tnt`, `restore_tnt`, `tele_tnt`, `wt_water_tnt`
+   - **[Mingli29M/more-tnt](https://github.com/Mingli29M/more-tnt) (MIT, 10 blocks):** `automatic_tnt` (auto-primes on place!), `mt_cluster_tnt`, `condensed_tnt`, `fire_tnt`, `grass_tnt`, `sculk_sensor_tnt` (triggers when stepped on!), `mt_sculk_tnt`, `small_tnt`, `underwater_tnt`, `mt_water_tnt`
+   - **[Derec-Mods/MoniTNT](https://github.com/Derec-Mods/MoniTNT) (MIT, 2 blocks):** `moni_tnt`, `moni_bomb`
 
-See `THIRD_PARTY_NOTICES.md` for full license attribution.
+## Commands
+- `/ltnt list` — overview & pack names
+- `/ltnt give <id>` — give any TNT block (or `detonator`)
+- `/ltnt pack <category|open>` — give an entire category pack
+- `/ltnt random` — random TNT block
+- `/ltnt undo` — restore the last saved explosion snapshot
+
+See `NOTICE` for full MIT license attribution.

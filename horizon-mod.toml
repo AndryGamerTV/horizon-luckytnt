@@ -1,7 +1,7 @@
 id = "luckytnt"
-name = "Lucky TNT & Dynamite"
-version = "0.4.1"
-description = "200 unique TNTs and 13 open-source throwable dynamites (MIT, CC0) plus remote detonator for Horizon 26.4.1."
+name = "Lucky TNT Blocks"
+version = "0.5.0"
+description = "229 TNT blocks (200 Lucky TNT plus 29 real MIT TNT blocks from WeirdTNT, more-tnt, MoniTNT) for Horizon 26.4.1."
 authors = ["AndryGamerTV"]
 api = "0.2"
 side = "both"

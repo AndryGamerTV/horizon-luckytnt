@@ -2,20 +2,20 @@
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Category {
-    Power, Nuke, Cluster, Element, Biome, Build, Mine, Mob, Weather, Chaos,
+    Power, Nuke, Cluster, Element, Biome, Build, Mine, Mob, Weather, Chaos, Open,
 }
 
 impl Category {
     pub const ALL: &'static [Category] = &[
         Category::Power, Category::Nuke, Category::Cluster, Category::Element, Category::Biome,
-        Category::Build, Category::Mine, Category::Mob, Category::Weather, Category::Chaos,
+        Category::Build, Category::Mine, Category::Mob, Category::Weather, Category::Chaos, Category::Open,
     ];
     pub fn slug(self) -> &'static str {
         match self {
             Category::Power => "power", Category::Nuke => "nuke", Category::Cluster => "cluster",
             Category::Element => "element", Category::Biome => "biome", Category::Build => "build",
             Category::Mine => "mine", Category::Mob => "mob", Category::Weather => "weather",
-            Category::Chaos => "chaos",
+            Category::Chaos => "chaos", Category::Open => "open",
         }
     }
     pub fn from_slug(s: &str) -> Option<Category> {
@@ -26,7 +26,7 @@ impl Category {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Behavior {
     Blast, MultiRing, Cluster, Bounce, FluidSphere, ReplaceSphere,
-    Tunnel, Shaft, Quarry, Structure, Meteor, LightningStorm,
+    Tunnel, Shaft, Quarry, ChunkClear, RestoreLast, GravityLift, Structure, Meteor, LightningStorm,
     MobSwarm, Vortex, Repulsor, BlinkTeleport, Randomise, FireworkShow, LuckyRandom,
 }
 
@@ -245,27 +245,33 @@ pub const TNTS: &[TntDef] = &[
     TntDef { id: "redstone_tnt", category: Category::Chaos, behavior: Behavior::ReplaceSphere, fuse: 50, p1: 7, p2: 3, fire: false, particle: 1, block_a: "minecraft:redstone_block", block_b: "minecraft:redstone_lamp" },
     TntDef { id: "ender_party_tnt", category: Category::Chaos, behavior: Behavior::BlinkTeleport, fuse: 50, p1: 18, p2: 6, fire: false, particle: 6, block_a: "", block_b: "" },
     TntDef { id: "lucky_random_tnt", category: Category::Chaos, behavior: Behavior::LuckyRandom, fuse: 55, p1: 0, p2: 0, fire: false, particle: 7, block_a: "", block_b: "" },
-];
-
-// === DYNAMITES ===
-#[derive(Clone, Copy, Debug)]
-pub struct DynamiteDef {
-    pub id: &'static str,
-    pub tnt_index: usize,
-}
-
-pub const DYNAMITES: &[DynamiteDef] = &[
-    DynamiteDef { id: "dynamite", tnt_index: 0 },
-    DynamiteDef { id: "dynamite_bomb", tnt_index: 2 },
-    DynamiteDef { id: "dynamite_pack", tnt_index: 40 },
-    DynamiteDef { id: "firecracker", tnt_index: 178 },
-    DynamiteDef { id: "gunpowder_bomb", tnt_index: 1 },
-    DynamiteDef { id: "gunpowder_pack", tnt_index: 3 },
-    DynamiteDef { id: "gunpowder_depth_charge", tnt_index: 67 },
-    DynamiteDef { id: "gunpowder_shrapnel_stick", tnt_index: 57 },
-    DynamiteDef { id: "incendiary_bomb", tnt_index: 59 },
-    DynamiteDef { id: "incendiary_pack", tnt_index: 63 },
-    DynamiteDef { id: "cast_iron_gunpowder_bomb", tnt_index: 130 },
-    DynamiteDef { id: "small_throwable_dynamite", tnt_index: 0 },
-    DynamiteDef { id: "strong_dynamite", tnt_index: 4 },
+    TntDef { id: "attractor_tnt", category: Category::Open, behavior: Behavior::Vortex, fuse: 80, p1: 12, p2: 7, fire: false, particle: 6, block_a: "minecraft:air", block_b: "" },
+    TntDef { id: "blink_tnt", category: Category::Open, behavior: Behavior::BlinkTeleport, fuse: 50, p1: 16, p2: 0, fire: false, particle: 6, block_a: "", block_b: "" },
+    TntDef { id: "bnt", category: Category::Open, behavior: Behavior::MultiRing, fuse: 120, p1: 22, p2: 3, fire: true, particle: 1, block_a: "minecraft:air", block_b: "" },
+    TntDef { id: "book_tnt", category: Category::Open, behavior: Behavior::Structure, fuse: 50, p1: 5, p2: 1, fire: false, particle: 7, block_a: "minecraft:bookshelf", block_b: "minecraft:oak_planks" },
+    TntDef { id: "breach_tnt", category: Category::Open, behavior: Behavior::Tunnel, fuse: 45, p1: 16, p2: 2, fire: false, particle: 2, block_a: "minecraft:air", block_b: "" },
+    TntDef { id: "chunk_tnt", category: Category::Open, behavior: Behavior::ChunkClear, fuse: 75, p1: 24, p2: 0, fire: false, particle: 0, block_a: "minecraft:air", block_b: "" },
+    TntDef { id: "wt_cluster_tnt", category: Category::Open, behavior: Behavior::Cluster, fuse: 55, p1: 10, p2: 9, fire: false, particle: 2, block_a: "minecraft:air", block_b: "" },
+    TntDef { id: "gravity_tnt", category: Category::Open, behavior: Behavior::GravityLift, fuse: 55, p1: 20, p2: 0, fire: false, particle: 6, block_a: "", block_b: "" },
+    TntDef { id: "wt_lava_tnt", category: Category::Open, behavior: Behavior::FluidSphere, fuse: 65, p1: 8, p2: 3, fire: true, particle: 4, block_a: "minecraft:lava", block_b: "minecraft:magma_block" },
+    TntDef { id: "wt_lightning_tnt", category: Category::Open, behavior: Behavior::LightningStorm, fuse: 55, p1: 14, p2: 10, fire: false, particle: 7, block_a: "", block_b: "" },
+    TntDef { id: "otower_tnt", category: Category::Open, behavior: Behavior::Structure, fuse: 55, p1: 6, p2: 4, fire: false, particle: 6, block_a: "minecraft:obsidian", block_b: "minecraft:crying_obsidian" },
+    TntDef { id: "wt_rainbow_tnt", category: Category::Open, behavior: Behavior::FireworkShow, fuse: 50, p1: 18, p2: 4, fire: false, particle: 7, block_a: "", block_b: "" },
+    TntDef { id: "randomise_tnt", category: Category::Open, behavior: Behavior::Randomise, fuse: 55, p1: 7, p2: 0, fire: false, particle: 6, block_a: "", block_b: "" },
+    TntDef { id: "repulsor_tnt", category: Category::Open, behavior: Behavior::Repulsor, fuse: 50, p1: 6, p2: 0, fire: false, particle: 7, block_a: "", block_b: "" },
+    TntDef { id: "restore_tnt", category: Category::Open, behavior: Behavior::RestoreLast, fuse: 40, p1: 0, p2: 0, fire: false, particle: 7, block_a: "", block_b: "" },
+    TntDef { id: "tele_tnt", category: Category::Open, behavior: Behavior::BlinkTeleport, fuse: 55, p1: 20, p2: 0, fire: false, particle: 6, block_a: "", block_b: "" },
+    TntDef { id: "wt_water_tnt", category: Category::Open, behavior: Behavior::FluidSphere, fuse: 60, p1: 8, p2: 3, fire: false, particle: 5, block_a: "minecraft:water", block_b: "minecraft:sand" },
+    TntDef { id: "automatic_tnt", category: Category::Open, behavior: Behavior::Blast, fuse: 50, p1: 6, p2: 0, fire: false, particle: 2, block_a: "minecraft:air", block_b: "" },
+    TntDef { id: "mt_cluster_tnt", category: Category::Open, behavior: Behavior::Cluster, fuse: 55, p1: 12, p2: 10, fire: false, particle: 2, block_a: "minecraft:air", block_b: "" },
+    TntDef { id: "condensed_tnt", category: Category::Open, behavior: Behavior::Blast, fuse: 65, p1: 14, p2: 4, fire: false, particle: 2, block_a: "minecraft:air", block_b: "" },
+    TntDef { id: "fire_tnt", category: Category::Open, behavior: Behavior::FluidSphere, fuse: 55, p1: 7, p2: 1, fire: true, particle: 1, block_a: "minecraft:fire", block_b: "minecraft:netherrack" },
+    TntDef { id: "grass_tnt", category: Category::Open, behavior: Behavior::ReplaceSphere, fuse: 50, p1: 9, p2: 1, fire: false, particle: 0, block_a: "minecraft:grass_block", block_b: "minecraft:moss_block" },
+    TntDef { id: "sculk_sensor_tnt", category: Category::Open, behavior: Behavior::Blast, fuse: 40, p1: 7, p2: 0, fire: false, particle: 6, block_a: "minecraft:air", block_b: "" },
+    TntDef { id: "mt_sculk_tnt", category: Category::Open, behavior: Behavior::ReplaceSphere, fuse: 60, p1: 9, p2: 0, fire: false, particle: 6, block_a: "minecraft:sculk", block_b: "minecraft:sculk_catalyst" },
+    TntDef { id: "small_tnt", category: Category::Open, behavior: Behavior::Blast, fuse: 35, p1: 3, p2: 0, fire: false, particle: 2, block_a: "minecraft:air", block_b: "" },
+    TntDef { id: "underwater_tnt", category: Category::Open, behavior: Behavior::Blast, fuse: 55, p1: 9, p2: 2, fire: false, particle: 5, block_a: "minecraft:air", block_b: "" },
+    TntDef { id: "mt_water_tnt", category: Category::Open, behavior: Behavior::FluidSphere, fuse: 55, p1: 9, p2: 3, fire: false, particle: 5, block_a: "minecraft:water", block_b: "minecraft:prismarine" },
+    TntDef { id: "moni_tnt", category: Category::Open, behavior: Behavior::Blast, fuse: 60, p1: 12, p2: 4, fire: true, particle: 2, block_a: "minecraft:air", block_b: "" },
+    TntDef { id: "moni_bomb", category: Category::Open, behavior: Behavior::MultiRing, fuse: 70, p1: 11, p2: 2, fire: false, particle: 2, block_a: "minecraft:air", block_b: "" },
 ];

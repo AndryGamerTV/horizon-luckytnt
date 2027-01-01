@@ -1,20 +1,16 @@
 # Third-Party Notices
 
-This mod (`Lucky TNT & Dynamite` for Horizon) is licensed under the MIT License.
-The throwable dynamite item concepts and textures were sourced from the following permissively licensed open-source projects:
+This mod (`Lucky TNT` for Horizon) is licensed under the MIT License.
+The custom open-source TNT blocks in the `Open TNT Blocks` creative tab use code concepts and real MIT-licensed block textures from:
 
-1. **more_explosives_mod** — https://github.com/Sparkierkan7/more_explosives_mod  
-   License: **MIT License**, Copyright (c) 2023 sparkierkan7  
-   Textures & explosive concepts used: `dynamite.png`, `dynamite_bomb.png`, `dynamite_pack.png`, `firecracker.png`, `gunpowder_bomb.png`, `gunpowder_pack_2_stripe.png` (`gunpowder_pack.png`), `gunpowder_depth_charge_3.png` (`gunpowder_depth_charge.png`), `gunpowder_shrapnel_stick.png`, `incendiary_bomb.png`, `incendiary_pack.png`, `cast_iron_gunpowder_bomb.png`.
+1. **WeirdTNT** — https://github.com/mackeyScott/WeirdTNT  
+   License: **MIT License**, Copyright (c) 2025 mackeyScott  
+   Blocks & textures: `attractor_tnt`, `blink_tnt`, `bnt`, `book_tnt`, `breach_tnt`, `chunk_tnt`, `wt_cluster_tnt`, `gravity_tnt`, `wt_lava_tnt`, `wt_lightning_tnt`, `otower_tnt`, `wt_rainbow_tnt`, `randomise_tnt`, `repulsor_tnt`, `restore_tnt`, `tele_tnt`, `wt_water_tnt`.
 
-2. **ThrowableDynamite** — https://github.com/DanikingMC/ThrowableDynamite  
-   License: **CC0-1.0** (Public Domain)  
-   Texture & concept used: `small_throwable_dynamite.png`.
+2. **more-tnt** — https://github.com/Mingli29M/more-tnt  
+   License: **MIT License**, Copyright (c) 2026 mingli29  
+   Blocks & textures: `automatic_tnt`, `mt_cluster_tnt`, `condensed_tnt`, `fire_tnt`, `grass_tnt`, `sculk_sensor_tnt`, `mt_sculk_tnt`, `small_tnt`, `underwater_tnt`, `mt_water_tnt`.
 
-3. **dynamiteMinecraftMod** — https://github.com/philkisters/dynamiteMinecraftMod  
-   License: **CC0-1.0** (Public Domain)  
-   Texture & concept used: `strong_dynamite.png`.
-
-4. **Mechanics inspiration (no copied code or assets):**
-   - [mackeyScott/WeirdTNT](https://github.com/mackeyScott/WeirdTNT) (MIT) — Attractor, Repulsor, Blink Teleport, Randomise, Undo Restore
-   - [Mingli29M/more-tnt](https://github.com/Mingli29M/more-tnt) (MIT) — Throwable TNT/dynamite architecture
+3. **MoniTNT** — https://github.com/Derec-Mods/MoniTNT  
+   License: **MIT License**, Copyright (c) 2025 Derek Chen  
+   Blocks & textures: `moni_tnt`, `moni_bomb`.
