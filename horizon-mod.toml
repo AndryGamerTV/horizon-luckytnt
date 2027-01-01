@@ -1,8 +1,8 @@
 id = "luckytnt"
-name = "Weird TNT (Horizon Port)"
-version = "1.0.0"
-description = "Port of mackeyScott/WeirdTNT (MIT) to Horizon 26.4.1 with all 17 TNT blocks, original textures, and recipes."
-authors = ["mackeyScott (original WeirdTNT)", "AndryGamerTV (Horizon port)"]
+name = "Open TNT Collection"
+version = "2.0.0"
+description = "58 real TNT blocks ported from 5 verified open-source mods (the-tnt-update, WeirdTNT, more-tnt, tunneler-tnt, MoniTNT) for Horizon 26.4.1."
+authors = ["SnurfTech, mackeyScott, mingli29, Adrian, Derek Chen", "AndryGamerTV (Horizon port)"]
 api = "0.2"
 side = "both"
 capabilities = ["registries"]

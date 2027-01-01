@@ -1,6 +1,29 @@
-WeirdTNT (Horizon 26.4.1 Port)
-==============================
-Ported to Horizon native mod API 0.2 from:
-https://github.com/mackeyScott/WeirdTNT
-Original author: mackeyScott
-License: MIT License (Copyright (c) 2025 mackeyScott)
+Open TNT Collection (Horizon 26.4.1 Port) — Third-Party Notices
+================================================================
+
+All 58 TNT blocks and textures in this mod are ported from verified
+Unlicense / MIT open-source Minecraft mods:
+
+1. SnurfTech/the-tnt-update (28 blocks)
+   https://github.com/SnurfTech/the-tnt-update
+   License: The Unlicense (Public Domain)
+
+2. mackeyScott/WeirdTNT (17 blocks)
+   https://github.com/mackeyScott/WeirdTNT
+   License: MIT License, Copyright (c) 2025 mackeyScott
+
+3. Mingli29M/more-tnt (10 blocks)
+   https://github.com/Mingli29M/more-tnt
+   License: MIT License, Copyright (c) 2026 mingli29
+
+4. Adrian-MC20/tunneler-tnt (2 blocks)
+   https://github.com/Adrian-MC20/tunneler-tnt
+   License: MIT License, Copyright (c) 2025 Adrian
+
+5. Derec-Mods/MoniTNT (1 block)
+   https://github.com/Derec-Mods/MoniTNT
+   License: MIT License, Copyright (c) 2025 Derek Chen
+
+NOTE: SlimingHD/LuckyTNTMod and SlimingHD/LuckyTNTLib were NOT included
+because their mods.toml declares All Rights Reserved / LuckyTNTLib has no LICENSE file
+(only leftover Forge MDK boilerplate in LICENSE.txt).

@@ -1,109 +1,35 @@
-//! WeirdTNT for Horizon 26.4.1 (`api = "0.2"`)
+//! Open TNT Collection (Horizon 26.4.1, `api = "0.2"`) — v2.0.0
 //!
-//! Faithful Rust port of **WeirdTNT** by mackeyScott (MIT License):
-//! https://github.com/mackeyScott/WeirdTNT
-//!
-//! All 17 original TNT blocks, textures, and crafting recipes ported directly:
-//! Attractor TNT, Blink TNT, BNT (Bee TNT), Book TNT, Breach TNT, Chunk TNT,
-//! Cluster TNT, GraviTNT, Lava TNT, Lightning TNT, Obsidian Chunk TNT,
-//! Rainbow TNT, Randomise TNT, Repulsor TNT, Restore TNT, Teleporting TNT, Water TNT.
+//! 100% ported from 5 verified open-source TNT-block mods (Unlicense / MIT):
+//! 1. SnurfTech/the-tnt-update (Unlicense) — 28 blocks
+//! 2. mackeyScott/WeirdTNT (MIT)           — 17 blocks
+//! 3. Mingli29M/more-tnt (MIT)             — 10 blocks
+//! 4. Adrian-MC20/tunneler-tnt (MIT)       — 2 blocks
+//! 5. Derec-Mods/MoniTNT (MIT)             — 1 block
+//! Total: 58 real TNT blocks with original textures, no throwable dynamite sticks.
 
+mod defs;
+
+use defs::{Behavior, TntDef, TNTS};
 use mod_api::item::item_stack::ItemStack;
 use mod_api::{
-    BlockPart, BlockState, BlockUpdateFlags, Command, ExplosionInteraction, ExplosionSettings,
-    Flow, Hooks, HostSide, InteractionResult, ItemKey, LevelDimension, LevelRef,
-    LevelTickPostEvent, LevelTicksHost, NeighborChangedEvent, OnBlockExplodedEvent, ParticleKey,
-    ParticleOptions, PlayerCommandEvent, RegisterCommandsEvent, Registrar, RegistrationContext,
-    ServerHost, SoundSource, SpawnReason, Text, UseItemOnEvent,
+    BlockClick, BlockPart, BlockState, BlockUpdateFlags, Command, ExplosionInteraction,
+    ExplosionSettings, Flow, Hooks, HostSide, InteractionResult, ItemKey, LevelDimension,
+    LevelRef, LevelTickPostEvent, LevelTicksHost, NeighborChangedEvent, OnBlockExplodedEvent,
+    ParticleKey, ParticleOptions, PlayerCommandEvent, RegisterCommandsEvent, Registrar,
+    RegistrationContext, ServerHost, SetPlacedByEvent, SoundSource, SpawnReason, StepOnEvent,
+    Text, UseItemOnEvent,
 };
 use std::sync::{Arc, Mutex, OnceLock};
 
 const MOD_ID: &str = "luckytnt";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum WeirdKind {
-    Attractor,
-    Blink,
-    Bnt,
-    Book,
-    Breach,
-    Chunk,
-    Cluster,
-    Gravity,
-    Lava,
-    Lightning,
-    OTower,
-    Rainbow,
-    Randomise,
-    Repulsor,
-    Restore,
-    Tele,
-    Water,
-}
-
-impl WeirdKind {
-    const ALL: &'static [WeirdKind] = &[
-        WeirdKind::Attractor,
-        WeirdKind::Blink,
-        WeirdKind::Bnt,
-        WeirdKind::Book,
-        WeirdKind::Breach,
-        WeirdKind::Chunk,
-        WeirdKind::Cluster,
-        WeirdKind::Gravity,
-        WeirdKind::Lava,
-        WeirdKind::Lightning,
-        WeirdKind::OTower,
-        WeirdKind::Rainbow,
-        WeirdKind::Randomise,
-        WeirdKind::Repulsor,
-        WeirdKind::Restore,
-        WeirdKind::Tele,
-        WeirdKind::Water,
-    ];
-
-    fn name(self) -> &'static str {
-        match self {
-            WeirdKind::Attractor => "attractor_tnt",
-            WeirdKind::Blink => "blink_tnt",
-            WeirdKind::Bnt => "bnt",
-            WeirdKind::Book => "book_tnt",
-            WeirdKind::Breach => "breach_tnt",
-            WeirdKind::Chunk => "chunk_tnt",
-            WeirdKind::Cluster => "cluster_tnt",
-            WeirdKind::Gravity => "gravity_tnt",
-            WeirdKind::Lava => "lava_tnt",
-            WeirdKind::Lightning => "lightning_tnt",
-            WeirdKind::OTower => "otower_tnt",
-            WeirdKind::Rainbow => "rainbow_tnt",
-            WeirdKind::Randomise => "randomise_tnt",
-            WeirdKind::Repulsor => "repulsor_tnt",
-            WeirdKind::Restore => "restore_tnt",
-            WeirdKind::Tele => "tele_tnt",
-            WeirdKind::Water => "water_tnt",
-        }
-    }
-
-    fn fuse(self) -> i32 {
-        match self {
-            WeirdKind::Breach => 5,
-            _ => 80,
-        }
-    }
-
-    fn from_name(s: &str) -> Option<WeirdKind> {
-        let clean = s.strip_prefix("luckytnt:").unwrap_or(s);
-        let clean = clean.strip_prefix("weirdtnt:").unwrap_or(clean);
-        Self::ALL.iter().copied().find(|k| k.name() == clean)
-    }
-}
-
 struct RegisteredKeys {
-    items: Vec<(WeirdKind, ItemKey)>,
-    book_item: Option<ItemKey>,
+    items: Vec<ItemKey>,
+    book_item: ItemKey,
     smoke: ParticleKey,
-    portal: ParticleKey,
     flame: ParticleKey,
+    portal: ParticleKey,
 }
 
 static KEYS: OnceLock<RegisteredKeys> = OnceLock::new();
@@ -112,10 +38,10 @@ static KEYS: OnceLock<RegisteredKeys> = OnceLock::new();
 struct PrimedTnt {
     dim: String,
     pos: [i32; 3],
-    kind: WeirdKind,
+    index: usize,
     fuse: i32,
     tick_count: i32,
-    /// True for sub-explosions (e.g. Cluster TNT children or chain-detonated blocks).
+    dir: [i32; 2],
     virtual_entity: bool,
 }
 
@@ -149,7 +75,7 @@ impl ModState {
         (self.next_u32() as f64) / (u32::MAX as f64)
     }
 
-    fn queue_prime(&mut self, dim: String, pos: [i32; 3], kind: WeirdKind, fuse: i32) {
+    fn queue_prime(&mut self, dim: String, pos: [i32; 3], index: usize, dir: [i32; 2], fuse: i32) {
         if self.active.iter().any(|p| p.dim == dim && p.pos == pos)
             || self.pending.iter().any(|p| p.dim == dim && p.pos == pos)
         {
@@ -158,9 +84,10 @@ impl ModState {
         self.pending.push(PrimedTnt {
             dim,
             pos,
-            kind,
+            index,
             fuse,
             tick_count: 0,
+            dir,
             virtual_entity: false,
         });
     }
@@ -179,12 +106,12 @@ fn state() -> &'static Mutex<ModState> {
     })
 }
 
-fn rand_f64() -> f64 {
-    state().lock().map(|mut s| s.next_f64()).unwrap_or(0.5)
-}
-
 fn rand_u32() -> u32 {
     state().lock().map(|mut s| s.next_u32()).unwrap_or(1)
+}
+
+fn rand_f64() -> f64 {
+    state().lock().map(|mut s| s.next_f64()).unwrap_or(0.5)
 }
 
 fn dim_to_id(dim: LevelDimension) -> String {
@@ -194,6 +121,22 @@ fn dim_to_id(dim: LevelDimension) -> String {
         LevelDimension::End => "minecraft:the_end".to_owned(),
         LevelDimension::Custom(_) => "minecraft:overworld".to_owned(),
     }
+}
+
+fn player_cardinal_dir(host: &dyn mod_api::Host, click: &BlockClick<'_>) -> [i32; 2] {
+    if let Some(player) = host.player(click.player) {
+        if let Some(rot) = player.entity().rotation(host) {
+            let yaw = rot[0].to_radians();
+            let fx = -yaw.sin() as f64;
+            let fz = yaw.cos() as f64;
+            return if fx.abs() >= fz.abs() {
+                [if fx >= 0.0 { 1 } else { -1 }, 0]
+            } else {
+                [0, if fz >= 0.0 { 1 } else { -1 }]
+            };
+        }
+    }
+    [1, 0]
 }
 
 fn is_igniter(host: &dyn mod_api::Host, stack: Option<&ItemStack>) -> bool {
@@ -248,13 +191,25 @@ fn save_snapshot(dim: &str, blocks: Vec<([i32; 3], BlockState)>) {
     }
 }
 
-fn play_explode(level: LevelRef, host: &mut dyn ServerHost, center: [f64; 3], volume: f32) {
+fn explode(level: LevelRef, host: &mut dyn ServerHost, center: [f64; 3], power: f32, fire: bool) {
+    let _ = level.explode(
+        host,
+        None,
+        center,
+        power.clamp(1.0, 26.0),
+        fire,
+        ExplosionInteraction::Tnt,
+        ExplosionSettings::default(),
+    );
+}
+
+fn play_explode(level: LevelRef, host: &mut dyn ServerHost, center: [f64; 3], vol: f32) {
     let _ = level.play_sound(
         host,
         "minecraft:entity.generic.explode",
         center,
         SoundSource::Blocks,
-        volume,
+        vol,
         1.0,
     );
 }
@@ -272,7 +227,28 @@ fn send_particle(
     let _ = level.send_particles(host, &opts, None, center, spread, speed, count);
 }
 
-/// Exact WeirdTNT `AttractorTntEntity.pullEntities()` (radius=10, strength=0.15)
+fn is_protected_for_tunneler(id: &str) -> bool {
+    id == "minecraft:bedrock"
+        || id == "minecraft:air"
+        || id == "minecraft:ancient_debris"
+        || id == "minecraft:spawner"
+        || id == "minecraft:reinforced_deepslate"
+        || id.ends_with("_ore")
+        || id.contains("chest")
+}
+
+fn is_disallowed_randomise(id: &str) -> bool {
+    matches!(
+        id,
+        "minecraft:air"
+            | "minecraft:bedrock"
+            | "minecraft:chest"
+            | "minecraft:ender_chest"
+            | "minecraft:glass"
+            | "minecraft:glass_pane"
+    ) || id.ends_with("_door")
+}
+
 fn pull_entities(level: LevelRef, host: &mut dyn ServerHost, center: [f64; 3], radius: f64, strength: f64) {
     let min = [center[0] - radius, center[1] - radius, center[2] - radius];
     let max = [center[0] + radius, center[1] + radius, center[2] + radius];
@@ -295,7 +271,6 @@ fn pull_entities(level: LevelRef, host: &mut dyn ServerHost, center: [f64; 3], r
     }
 }
 
-/// Exact WeirdTNT `RepulsorTntEntity.repulseEntities()` (radius=10, strength=20 scaled for Horizon velocity)
 fn repulse_entities(level: LevelRef, host: &mut dyn ServerHost, center: [f64; 3]) {
     let radius = 10.0;
     let strength = 3.6;
@@ -320,43 +295,203 @@ fn repulse_entities(level: LevelRef, host: &mut dyn ServerHost, center: [f64; 3]
     }
 }
 
-fn explode(level: LevelRef, host: &mut dyn ServerHost, center: [f64; 3], power: f32) {
-    let _ = level.explode(
-        host,
-        None,
-        center,
-        power,
-        false,
-        ExplosionInteraction::Tnt,
-        ExplosionSettings::default(),
-    );
-}
-
-fn is_disallowed_randomise(id: &str) -> bool {
-    matches!(
-        id,
-        "minecraft:air"
-            | "minecraft:bedrock"
-            | "minecraft:chest"
-            | "minecraft:ender_chest"
-            | "minecraft:glass"
-            | "minecraft:glass_pane"
-    ) || id.ends_with("_door")
-}
-
-fn detonate(level: LevelRef, host: &mut dyn ServerHost, tnt: &PrimedTnt) {
+fn detonate(level: LevelRef, host: &mut dyn ServerHost, def: &TntDef, tnt: &PrimedTnt) {
     let cx = tnt.pos[0] as f64 + 0.5;
     let cy = tnt.pos[1] as f64 + 0.5;
     let cz = tnt.pos[2] as f64 + 0.5;
     let center = [cx, cy, cz];
     let mut snap = Vec::new();
 
-    match tnt.kind {
-        WeirdKind::Attractor => {
-            explode(level, host, center, 4.0);
+    match def.behavior {
+        Behavior::Blast => {
+            explode(level, host, center, def.p1 as f32, def.fire);
+            if def.p2 > 0 {
+                // Multi-ring heavy / nuke blast
+                for i in 0..8 {
+                    let a = (i as f64) * std::f64::consts::TAU / 8.0;
+                    let d = def.p2 as f64;
+                    explode(
+                        level,
+                        host,
+                        [cx + a.cos() * d, cy - 1.0, cz + a.sin() * d],
+                        (def.p1 as f32 * 0.6).max(5.0),
+                        def.fire,
+                    );
+                }
+            }
         }
-        WeirdKind::Blink => {
-            // Teleports entities within radius 10 randomly away (matches WeirdTNT fallback)
+        Behavior::Shaft => {
+            // Hole TNT (the-tnt-update): vertical pit down to bedrock
+            let depth = def.p1.clamp(8, 64);
+            let r = def.p2.clamp(1, 5);
+            if let Some(air) = block_state(host, "minecraft:air") {
+                for dy in 0..=depth {
+                    let y = tnt.pos[1] - dy;
+                    if y <= -63 {
+                        break;
+                    }
+                    for dx in -r..=r {
+                        for dz in -r..=r {
+                            if dx * dx + dz * dz <= r * r {
+                                let p = [tnt.pos[0] + dx, y, tnt.pos[2] + dz];
+                                if level.block_state(host, p).is_some_and(|s| s.block().id(host) != "minecraft:bedrock") {
+                                    set_block_saved(level, host, p, air, &mut snap);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            play_explode(level, host, center, 4.0);
+        }
+        Behavior::WorldEater => {
+            // World Eater TNT (the-tnt-update): massive multi-ring crater
+            explode(level, host, center, 22.0, true);
+            for ring in [10.0_f64, 18.0_f64] {
+                for i in 0..10 {
+                    let a = (i as f64) * std::f64::consts::TAU / 10.0;
+                    explode(level, host, [cx + a.cos() * ring, cy - 2.0, cz + a.sin() * ring], 14.0, false);
+                }
+            }
+            play_explode(level, host, center, 6.0);
+        }
+        Behavior::ReplaceSphere => {
+            // Ore TNTs, Ice TNT, Nether TNT, Grass TNT, Sculk TNT
+            let r = def.p1.clamp(3, 10);
+            if let Some(st) = block_state(host, def.block) {
+                for dx in -r..=r {
+                    for dy in -r..=r {
+                        for dz in -r..=r {
+                            if dx * dx + dy * dy + dz * dz <= r * r {
+                                let p = [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz];
+                                if let Some(cur) = level.block_state(host, p) {
+                                    let bid = cur.block().id(host);
+                                    if bid == "minecraft:bedrock" {
+                                        continue;
+                                    }
+                                    if def.p2 == 0 && bid != "minecraft:air" {
+                                        set_block_saved(level, host, p, st, &mut snap);
+                                    } else if def.p2 == 1
+                                        && bid != "minecraft:air"
+                                        && level
+                                            .block_state(host, [p[0], p[1] + 1, p[2]])
+                                            .is_some_and(|u| u.block().id(host) == "minecraft:air")
+                                    {
+                                        set_block_saved(level, host, p, st, &mut snap);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            play_explode(level, host, center, 3.0);
+        }
+        Behavior::FluidDiamond => {
+            // WeirdTNT Water/Lava TNT (Manhattan diamond radius 4) & more-tnt Fire/Water TNT
+            let r = def.p1.clamp(3, 8);
+            if let Some(st) = block_state(host, def.block) {
+                for dx in -r..=r {
+                    for dy in -r..=r {
+                        for dz in -r..=r {
+                            if dx.abs() + dy.abs() + dz.abs() <= r {
+                                let p = [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz];
+                                if level.block_state(host, p).is_some_and(|s| s.block().id(host) != "minecraft:bedrock") {
+                                    set_block_saved(level, host, p, st, &mut snap);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            play_explode(level, host, center, 4.0);
+        }
+        Behavior::Tunneler => {
+            // Adrian-MC20/tunneler-tnt (MIT): LENGTH=16, RADIUS=4, noisy tunnel preserving ores/chests/spawners!
+            let [fx, fz] = if tnt.dir == [0, 0] { [1, 0] } else { tnt.dir };
+            let [rx, rz] = [-fz, fx];
+            let len = def.p1.clamp(8, 24);
+            let rad = def.p2.clamp(2, 5);
+            if let Some(air) = block_state(host, "minecraft:air") {
+                for step in 0..len {
+                    for side in -rad..=rad {
+                        for dy in -rad..=rad {
+                            let d2 = side * side + dy * dy;
+                            let noise = ((step * 7 + side * 13 + dy * 17) & 3) as i32;
+                            if d2 <= rad * rad - noise {
+                                let p = [
+                                    tnt.pos[0] + fx * step + rx * side,
+                                    tnt.pos[1] + dy,
+                                    tnt.pos[2] + fz * step + rz * side,
+                                ];
+                                if let Some(cur) = level.block_state(host, p) {
+                                    if !is_protected_for_tunneler(&cur.block().id(host)) {
+                                        set_block_saved(level, host, p, air, &mut snap);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            explode(level, host, center, 4.0, false);
+        }
+        Behavior::UnderwaterBlast => {
+            // more-tnt Underwater TNT: clears surrounding water/blocks cleanly and blasts!
+            if let Some(air) = block_state(host, "minecraft:air") {
+                let r = 4_i32;
+                for dx in -r..=r {
+                    for dy in -r..=r {
+                        for dz in -r..=r {
+                            if dx * dx + dy * dy + dz * dz <= r * r {
+                                let p = [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz];
+                                if level.block_state(host, p).is_some_and(|s| s.block().id(host) == "minecraft:water") {
+                                    set_block_saved(level, host, p, air, &mut snap);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            explode(level, host, center, def.p1 as f32, false);
+        }
+        Behavior::Cluster => {
+            play_explode(level, host, center, 1.5);
+            if tnt.virtual_entity && tnt.tick_count == -1 {
+                explode(level, host, center, def.p2 as f32, false);
+                return;
+            }
+            let r = def.p1.clamp(3, 5);
+            if let Ok(mut st) = state().lock() {
+                for dx in -r..=r {
+                    for dy in 0..=2_i32 {
+                        for dz in -r..=r {
+                            let dist = dx.abs() + dy + dz.abs();
+                            if dist > 0 && dist <= r && (dx + dz) % 2 == 0 {
+                                st.active.push(PrimedTnt {
+                                    dim: tnt.dim.clone(),
+                                    pos: [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz],
+                                    index: tnt.index,
+                                    fuse: 35 + dist * 10,
+                                    tick_count: -1,
+                                    dir: [0, 0],
+                                    virtual_entity: true,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            explode(level, host, center, 3.5, false);
+        }
+        Behavior::Attractor => {
+            explode(level, host, center, 4.0, false);
+        }
+        Behavior::Repulsor => {
+            repulse_entities(level, host, center);
+            play_explode(level, host, center, 4.0);
+        }
+        Behavior::Blink => {
             let radius = 10.0;
             let min = [cx - radius, cy - radius, cz - radius];
             let max = [cx + radius, cy + radius, cz + radius];
@@ -370,33 +505,19 @@ fn detonate(level: LevelRef, host: &mut dyn ServerHost, tnt: &PrimedTnt) {
             if let Some(k) = KEYS.get() {
                 send_particle(level, host, k.portal, center, [4.0, 2.0, 4.0], 0.2, 80);
             }
-            let _ = level.play_sound(
-                host,
-                "minecraft:entity.enderman.teleport",
-                center,
-                SoundSource::Blocks,
-                2.5,
-                1.0,
-            );
+            let _ = level.play_sound(host, "minecraft:entity.enderman.teleport", center, SoundSource::Blocks, 2.5, 1.0);
         }
-        WeirdKind::Bnt => {
-            // Exact WeirdTNT BntEntity: spawns 25 bees!
+        Behavior::Bees => {
             play_explode(level, host, center, 4.0);
             for _ in 0..25 {
                 let ox = rand_f64() * 2.0 - 1.0;
                 let oz = rand_f64() * 2.0 - 1.0;
-                let _ = level.spawn_mob(
-                    host,
-                    "minecraft:bee",
-                    [cx + ox, cy + 0.5, cz + oz],
-                    SpawnReason::Command,
-                );
+                let _ = level.spawn_mob(host, "minecraft:bee", [cx + ox, cy + 0.5, cz + oz], SpawnReason::Command);
             }
         }
-        WeirdKind::Book => {
-            // Exact WeirdTNT BookTntEntity: scatters 10 books outward!
+        Behavior::Books => {
             play_explode(level, host, center, 3.0);
-            if let Some(book_key) = KEYS.get().and_then(|k| k.book_item) {
+            if let Some(k) = KEYS.get() {
                 for _ in 0..10 {
                     let vx = (rand_f64() - 0.5) * 0.6;
                     let vy = 0.35 + rand_f64() * 0.3;
@@ -406,21 +527,15 @@ fn detonate(level: LevelRef, host: &mut dyn ServerHost, tnt: &PrimedTnt) {
                         cx,
                         cy + 0.5,
                         cz,
-                        ItemStack::of(book_key),
+                        ItemStack::of(k.book_item),
                         [vx, vy, vz],
                         10,
                     );
                 }
             }
-            explode(level, host, center, 2.0);
+            explode(level, host, center, 2.0, false);
         }
-        WeirdKind::Breach => {
-            // Exact WeirdTNT BreachTntEntity: short 5-tick fuse, power 4.0
-            explode(level, host, center, 4.0);
-            play_explode(level, host, center, 4.0);
-        }
-        WeirdKind::Chunk => {
-            // Clears the entire 16x16 chunk slice (within loaded vertical bounds)
+        Behavior::ChunkClear => {
             let cx0 = tnt.pos[0].div_euclid(16) * 16;
             let cz0 = tnt.pos[2].div_euclid(16) * 16;
             if let Some(air) = block_state(host, "minecraft:air") {
@@ -443,89 +558,7 @@ fn detonate(level: LevelRef, host: &mut dyn ServerHost, tnt: &PrimedTnt) {
             }
             play_explode(level, host, center, 4.0);
         }
-        WeirdKind::Cluster => {
-            // Exact WeirdTNT ClusterTntEntity: Manhattan diamond radius 4, fuse 40 + distance * 10
-            play_explode(level, host, center, 1.5);
-            if tnt.virtual_entity && tnt.fuse <= 0 && tnt.tick_count == -1 {
-                explode(level, host, center, 4.0);
-                return;
-            }
-            let radius = 4_i32;
-            if let Ok(mut st) = state().lock() {
-                for dx in -radius..=radius {
-                    for dy in 0..=2_i32 {
-                        for dz in -radius..=radius {
-                            let dist = dx.abs() + dy + dz.abs();
-                            if dist > 0 && dist <= radius && (dx + dz) % 2 == 0 {
-                                st.active.push(PrimedTnt {
-                                    dim: tnt.dim.clone(),
-                                    pos: [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz],
-                                    kind: WeirdKind::Cluster,
-                                    fuse: 40 + dist * 10,
-                                    tick_count: -1,
-                                    virtual_entity: true,
-                                });
-                            }
-                        }
-                    }
-                }
-            }
-            explode(level, host, center, 4.0);
-        }
-        WeirdKind::Gravity => {
-            // Exact WeirdTNT GravityTntEntity: lifts entities in radius 6 into the sky!
-            let radius = 6.0;
-            let min = [cx - radius, cy - radius, cz - radius];
-            let max = [cx + radius, cy + radius, cz + radius];
-            if let Some(entities) = level.entities_in(host, min, max) {
-                for ent in entities {
-                    let _ = ent.push(host, [0.0, 2.2, 0.0]);
-                }
-            }
-            play_explode(level, host, center, 4.0);
-        }
-        WeirdKind::Lava => {
-            // Exact WeirdTNT LavaTntEntity: Manhattan diamond radius 4 filled with lava!
-            if let Some(lava) = block_state(host, "minecraft:lava") {
-                let r = 4_i32;
-                for dx in -r..=r {
-                    for dy in -r..=r {
-                        for dz in -r..=r {
-                            if dx.abs() + dy.abs() + dz.abs() <= r {
-                                let p = [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz];
-                                if level
-                                    .block_state(host, p)
-                                    .is_some_and(|s| s.block().id(host) != "minecraft:bedrock")
-                                {
-                                    set_block_saved(level, host, p, lava, &mut snap);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            play_explode(level, host, center, 4.0);
-        }
-        WeirdKind::Lightning => {
-            // Exact WeirdTNT LightningTntEntity: expanding rings of lightning bolts!
-            play_explode(level, host, center, 4.0);
-            for ring in 1..=3_i32 {
-                let radius = (ring * 3) as f64;
-                let bolts = 6 * ring;
-                for i in 0..bolts {
-                    let angle = (i as f64) * std::f64::consts::TAU / (bolts as f64);
-                    let _ = level.spawn_mob(
-                        host,
-                        "minecraft:lightning_bolt",
-                        [cx + angle.cos() * radius, cy, cz + angle.sin() * radius],
-                        SpawnReason::Command,
-                    );
-                }
-            }
-            let _ = level.spawn_mob(host, "minecraft:lightning_bolt", center, SpawnReason::Command);
-        }
-        WeirdKind::OTower => {
-            // Exact WeirdTNT OTowerTntEntity: fills the 16x16 chunk slice with obsidian!
+        Behavior::ChunkObsidian => {
             let cx0 = tnt.pos[0].div_euclid(16) * 16;
             let cz0 = tnt.pos[2].div_euclid(16) * 16;
             if let Some(obs) = block_state(host, "minecraft:obsidian") {
@@ -542,8 +575,35 @@ fn detonate(level: LevelRef, host: &mut dyn ServerHost, tnt: &PrimedTnt) {
             }
             play_explode(level, host, center, 4.0);
         }
-        WeirdKind::Rainbow => {
-            // Exact WeirdTNT RainbowTntEntity: spawns colorful sheep + wool in radius 5!
+        Behavior::Gravity => {
+            let radius = 6.0;
+            let min = [cx - radius, cy - radius, cz - radius];
+            let max = [cx + radius, cy + radius, cz + radius];
+            if let Some(entities) = level.entities_in(host, min, max) {
+                for ent in entities {
+                    let _ = ent.push(host, [0.0, 2.2, 0.0]);
+                }
+            }
+            play_explode(level, host, center, 4.0);
+        }
+        Behavior::Lightning => {
+            play_explode(level, host, center, 4.0);
+            for ring in 1..=3_i32 {
+                let rad = (ring * 3) as f64;
+                let bolts = 6 * ring;
+                for i in 0..bolts {
+                    let a = (i as f64) * std::f64::consts::TAU / (bolts as f64);
+                    let _ = level.spawn_mob(
+                        host,
+                        "minecraft:lightning_bolt",
+                        [cx + a.cos() * rad, cy, cz + a.sin() * rad],
+                        SpawnReason::Command,
+                    );
+                }
+            }
+            let _ = level.spawn_mob(host, "minecraft:lightning_bolt", center, SpawnReason::Command);
+        }
+        Behavior::Rainbow => {
             let wool_ids = [
                 "minecraft:red_wool",
                 "minecraft:orange_wool",
@@ -575,8 +635,7 @@ fn detonate(level: LevelRef, host: &mut dyn ServerHost, tnt: &PrimedTnt) {
             }
             play_explode(level, host, center, 4.0);
         }
-        WeirdKind::Randomise => {
-            // Exact WeirdTNT RandomiseTntEntity: shuffles solid blocks skipping air/bedrock/chests/glass/doors
+        Behavior::Randomise => {
             let r = 6_i32;
             let mut positions = Vec::new();
             let mut states = Vec::new();
@@ -586,8 +645,7 @@ fn detonate(level: LevelRef, host: &mut dyn ServerHost, tnt: &PrimedTnt) {
                         if dx * dx + dy * dy + dz * dz <= r * r {
                             let p = [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz];
                             if let Some(st) = level.block_state(host, p) {
-                                let bid = st.block().id(host);
-                                if !is_disallowed_randomise(&bid) {
+                                if !is_disallowed_randomise(&st.block().id(host)) {
                                     positions.push(p);
                                     states.push(st);
                                 }
@@ -607,13 +665,7 @@ fn detonate(level: LevelRef, host: &mut dyn ServerHost, tnt: &PrimedTnt) {
             }
             play_explode(level, host, center, 3.0);
         }
-        WeirdKind::Repulsor => {
-            // Exact WeirdTNT RepulsorTntEntity: repulseEntities(radius=10) + visual explode(0.0)
-            repulse_entities(level, host, center);
-            play_explode(level, host, center, 4.0);
-        }
-        WeirdKind::Restore => {
-            // Restores the saved snapshot from the previous TNT blast! Or fills a dirt/grass mound if none saved.
+        Behavior::Restore => {
             let prev = state().lock().ok().and_then(|mut s| s.last_snapshot.take());
             if let Some(snapshot) = prev {
                 if let Some(lv) = host.level(&snapshot.dim) {
@@ -631,10 +683,7 @@ fn detonate(level: LevelRef, host: &mut dyn ServerHost, tnt: &PrimedTnt) {
                         for dy in -r..=0_i32 {
                             if dx * dx + dy * dy + dz * dz <= r * r {
                                 let p = [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz];
-                                if level
-                                    .block_state(host, p)
-                                    .is_some_and(|s| s.block().id(host) == "minecraft:air")
-                                {
+                                if level.block_state(host, p).is_some_and(|s| s.block().id(host) == "minecraft:air") {
                                     set_block(level, host, p, if dy == 0 { grass } else { dirt });
                                 }
                             }
@@ -642,53 +691,42 @@ fn detonate(level: LevelRef, host: &mut dyn ServerHost, tnt: &PrimedTnt) {
                     }
                 }
             }
-            let _ = level.play_sound(
-                host,
-                "minecraft:block.beacon.activate",
-                center,
-                SoundSource::Blocks,
-                2.5,
-                1.2,
-            );
+            let _ = level.play_sound(host, "minecraft:block.beacon.activate", center, SoundSource::Blocks, 2.5, 1.2);
             return;
-        }
-        WeirdKind::Tele => {
-            explode(level, host, center, 4.0);
-            play_explode(level, host, center, 4.0);
-        }
-        WeirdKind::Water => {
-            // Exact WeirdTNT WaterTntEntity: Manhattan diamond radius 4 filled with water!
-            if let Some(water) = block_state(host, "minecraft:water") {
-                let r = 4_i32;
-                for dx in -r..=r {
-                    for dy in -r..=r {
-                        for dz in -r..=r {
-                            if dx.abs() + dy.abs() + dz.abs() <= r {
-                                let p = [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz];
-                                if level
-                                    .block_state(host, p)
-                                    .is_some_and(|s| s.block().id(host) != "minecraft:bedrock")
-                                {
-                                    set_block_saved(level, host, p, water, &mut snap);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            play_explode(level, host, center, 4.0);
         }
     }
 
     save_snapshot(&tnt.dim, snap);
 }
 
-struct WeirdTntPart {
-    kind: WeirdKind,
+struct TntBlockPart {
+    index: usize,
+    auto_prime: bool,
+    step_prime: bool,
 }
 
 #[mod_api::horizon_part]
-impl BlockPart for WeirdTntPart {
+impl BlockPart for TntBlockPart {
+    fn set_placed_by(&self, host: &mut dyn ServerHost, event: &mut SetPlacedByEvent<'_>) {
+        if !self.auto_prime {
+            return;
+        }
+        let dim = event.level.dimension().id(host).unwrap_or_else(|| "minecraft:overworld".to_owned());
+        if let Ok(mut st) = state().lock() {
+            st.queue_prime(dim, event.pos, self.index, [1, 0], TNTS[self.index].fuse);
+        }
+    }
+
+    fn step_on(&self, event: &mut StepOnEvent<'_>) {
+        if !self.step_prime || event.client_side {
+            return;
+        }
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        if let Ok(mut st) = state().lock() {
+            st.queue_prime(event.dimension.to_owned(), pos, self.index, [1, 0], TNTS[self.index].fuse);
+        }
+    }
+
     fn use_item_on(
         &self,
         host: &mut dyn ServerHost,
@@ -698,8 +736,10 @@ impl BlockPart for WeirdTntPart {
             return None;
         }
         let dim = dim_to_id(event.click.dimension);
+        let dir = player_cardinal_dir(host, event.click);
+        let fuse = TNTS[self.index].fuse;
         if let Ok(mut st) = state().lock() {
-            st.queue_prime(dim, event.click.pos, self.kind, self.kind.fuse());
+            st.queue_prime(dim, event.click.pos, self.index, dir, fuse);
         }
         Some(InteractionResult::SuccessServer)
     }
@@ -710,8 +750,9 @@ impl BlockPart for WeirdTntPart {
             return;
         }
         let dim = dim_to_id(event.dimension);
+        let fuse = TNTS[self.index].fuse;
         if let Ok(mut st) = state().lock() {
-            st.queue_prime(dim, pos, self.kind, self.kind.fuse());
+            st.queue_prime(dim, pos, self.index, [1, 0], fuse);
         }
     }
 
@@ -723,9 +764,10 @@ impl BlockPart for WeirdTntPart {
             st.pending.push(PrimedTnt {
                 dim,
                 pos,
-                kind: self.kind,
+                index: self.index,
                 fuse: short_fuse,
                 tick_count: 0,
+                dir: [1, 0],
                 virtual_entity: true,
             });
         }
@@ -733,33 +775,41 @@ impl BlockPart for WeirdTntPart {
 }
 
 #[derive(Default)]
-struct WeirdTntMod;
+struct OpenTntMod;
 
 #[mod_api::horizon_mod]
-impl Hooks for WeirdTntMod {
+impl Hooks for OpenTntMod {
     fn register(&self, reg: &mut dyn Registrar, _cx: &RegistrationContext) {
-        let mut items = Vec::with_capacity(WeirdKind::ALL.len());
-        for &kind in WeirdKind::ALL {
-            let id = format!("{MOD_ID}:{}", kind.name());
+        let mut items = Vec::with_capacity(TNTS.len());
+        for (index, def) in TNTS.iter().enumerate() {
+            let id = format!("{MOD_ID}:{}", def.id);
             let block_key = reg.block_key(&id);
             let item_key = reg.item_key(&id);
-            reg.attach_block_part(block_key, MOD_ID, Arc::new(WeirdTntPart { kind }));
-            items.push((kind, item_key));
+            reg.attach_block_part(
+                block_key,
+                MOD_ID,
+                Arc::new(TntBlockPart {
+                    index,
+                    auto_prime: def.id == "automatic_tnt",
+                    step_prime: def.id == "sculk_sensor_tnt",
+                }),
+            );
+            items.push(item_key);
         }
         let _ = KEYS.set(RegisteredKeys {
             items,
-            book_item: Some(reg.item_key("minecraft:book")),
+            book_item: reg.item_key("minecraft:book"),
             smoke: reg.particle_key("minecraft:smoke"),
-            portal: reg.particle_key("minecraft:portal"),
             flame: reg.particle_key("minecraft:flame"),
+            portal: reg.particle_key("minecraft:portal"),
         });
     }
 
     fn register_commands(&self, _host: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
-        event.commands.push(Command::new("weirdtnt"));
-        event.commands.push(Command::new("weirdtnt list"));
-        event.commands.push(Command::new("weirdtnt give"));
-        event.commands.push(Command::new("weirdtnt give <id:word>"));
+        event.commands.push(Command::new("opentnt"));
+        event.commands.push(Command::new("opentnt list"));
+        event.commands.push(Command::new("opentnt give <id:word>"));
+        event.commands.push(Command::new("opentnt pack <source:word>"));
     }
 
     fn player_command(
@@ -770,56 +820,45 @@ impl Hooks for WeirdTntMod {
         let raw = event.command.trim();
         let raw = raw.strip_prefix('/').unwrap_or(raw);
         let mut parts = raw.split_whitespace();
-        if parts.next() != Some("weirdtnt") {
+        if parts.next() != Some("opentnt") {
             return Flow::Continue;
         }
-        let sub = parts.next().unwrap_or("list");
-        match sub {
+        match parts.next().unwrap_or("list") {
             "list" => {
-                let list = WeirdKind::ALL
-                    .iter()
-                    .map(|k| k.name())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                event
-                    .replies
-                    .push(Text::literal(format!("WeirdTNT (17): {list}")));
+                event.replies.push(Text::literal(format!(
+                    "Open TNT Collection ({} blocks). Packs: tnt_update, weirdtnt, more_tnt, tunneler, moni. Use /opentnt pack <source> | /opentnt give <id>",
+                    TNTS.len()
+                )));
             }
             "give" => {
-                let Some(player) = host.player(event.player) else {
-                    event.replies.push(Text::literal("Player not found."));
+                let (Some(player), Some(keys)) = (host.player(event.player), KEYS.get()) else {
                     return Flow::Cancel;
                 };
-                let Some(keys) = KEYS.get() else {
-                    event.replies.push(Text::literal("WeirdTNT keys not ready."));
-                    return Flow::Cancel;
-                };
-                if let Some(name) = parts.next() {
-                    let Some(target) = WeirdKind::from_name(name) else {
-                        event
-                            .replies
-                            .push(Text::literal(format!("Unknown WeirdTNT: {name}")));
-                        return Flow::Cancel;
-                    };
-                    if let Some(&(_, item_key)) = keys.items.iter().find(|(k, _)| *k == target) {
-                        let _ = player.give_stack(host, ItemStack::of(item_key));
-                        event
-                            .replies
-                            .push(Text::literal(format!("Gave {MOD_ID}:{}", target.name())));
-                    }
+                let name = parts.next().unwrap_or("");
+                let clean = name.strip_prefix("luckytnt:").unwrap_or(name);
+                if let Some((idx, def)) = TNTS.iter().enumerate().find(|(_, d)| d.id == clean) {
+                    let _ = player.give_stack(host, ItemStack::of(keys.items[idx]));
+                    event.replies.push(Text::literal(format!("Gave {MOD_ID}:{}", def.id)));
                 } else {
-                    for &(_, item_key) in &keys.items {
-                        let _ = player.give_stack(host, ItemStack::of(item_key));
-                    }
-                    event
-                        .replies
-                        .push(Text::literal("Gave all 17 WeirdTNT blocks!"));
+                    event.replies.push(Text::literal(format!("Unknown TNT: {name}")));
                 }
             }
+            "pack" => {
+                let (Some(player), Some(keys)) = (host.player(event.player), KEYS.get()) else {
+                    return Flow::Cancel;
+                };
+                let src = parts.next().unwrap_or("");
+                let mut count = 0;
+                for (idx, def) in TNTS.iter().enumerate() {
+                    if def.source.eq_ignore_ascii_case(src) || src.eq_ignore_ascii_case("all") {
+                        let _ = player.give_stack(host, ItemStack::of(keys.items[idx]));
+                        count += 1;
+                    }
+                }
+                event.replies.push(Text::literal(format!("Gave {count} TNT blocks from '{src}'")));
+            }
             _ => {
-                event
-                    .replies
-                    .push(Text::literal("Usage: /weirdtnt list | /weirdtnt give [id]"));
+                event.replies.push(Text::literal("Usage: /opentnt list | /opentnt pack <tnt_update|weirdtnt|more_tnt|tunneler|moni|all> | /opentnt give <id>"));
             }
         }
         Flow::Cancel
@@ -888,21 +927,18 @@ impl Hooks for WeirdTntMod {
             }
         }
 
-        // Per-tick WeirdTNT behaviors (Attractor pull, Teleport random jumps, Smoke)
-        let mut moved_back = Vec::new();
+        let mut moved = Vec::new();
         for mut p in ticking {
+            let def = &TNTS[p.index];
             let c = [p.pos[0] as f64 + 0.5, p.pos[1] as f64 + 0.5, p.pos[2] as f64 + 0.5];
-            if p.kind == WeirdKind::Attractor {
+            if def.behavior == Behavior::Attractor {
                 pull_entities(level, host, c, 10.0, 0.15);
             }
-            if p.kind == WeirdKind::Tele && p.tick_count % 5 == 0 {
+            if def.id == "tele_tnt" && p.tick_count % 5 == 0 {
                 let nx = p.pos[0] + ((rand_u32() % 11) as i32 - 5);
                 let nz = p.pos[2] + ((rand_u32() % 11) as i32 - 5);
                 let np = [nx, p.pos[1], nz];
-                if level
-                    .block_state(host, np)
-                    .is_some_and(|s| s.block().id(host) == "minecraft:air")
-                {
+                if level.block_state(host, np).is_some_and(|s| s.block().id(host) == "minecraft:air") {
                     if let (Some(air), Some(self_st)) = (
                         block_state(host, "minecraft:air"),
                         block_state(host, &format!("{MOD_ID}:tele_tnt")),
@@ -913,24 +949,8 @@ impl Hooks for WeirdTntMod {
                         }
                         p.pos = np;
                         if let Some(k) = KEYS.get() {
-                            send_particle(
-                                level,
-                                host,
-                                k.portal,
-                                [nx as f64 + 0.5, p.pos[1] as f64 + 0.5, nz as f64 + 0.5],
-                                [0.5, 0.5, 0.5],
-                                0.1,
-                                12,
-                            );
+                            send_particle(level, host, k.portal, [nx as f64 + 0.5, p.pos[1] as f64 + 0.5, nz as f64 + 0.5], [0.5, 0.5, 0.5], 0.1, 12);
                         }
-                        let _ = level.play_sound(
-                            host,
-                            "minecraft:entity.enderman.teleport",
-                            [nx as f64 + 0.5, p.pos[1] as f64 + 0.5, nz as f64 + 0.5],
-                            SoundSource::Blocks,
-                            0.6,
-                            1.0,
-                        );
                     }
                 }
             }
@@ -942,18 +962,13 @@ impl Hooks for WeirdTntMod {
                     }
                 }
             }
-            moved_back.push(p);
+            moved.push(p);
         }
-        if !moved_back.is_empty() {
+        if !moved.is_empty() {
             if let Ok(mut st) = state().lock() {
-                // Update active list positions for any Tele TNT that jumped
-                for updated in moved_back {
-                    if let Some(slot) = st
-                        .active
-                        .iter_mut()
-                        .find(|a| a.dim == updated.dim && a.kind == updated.kind && a.fuse == updated.fuse)
-                    {
-                        slot.pos = updated.pos;
+                for u in moved {
+                    if let Some(slot) = st.active.iter_mut().find(|a| a.dim == u.dim && a.index == u.index && a.fuse == u.fuse) {
+                        slot.pos = u.pos;
                     }
                 }
             }
@@ -966,7 +981,7 @@ impl Hooks for WeirdTntMod {
                     set_block(level, host, p.pos, air_state);
                 }
             }
-            detonate(level, host, p);
+            detonate(level, host, &TNTS[p.index], p);
         }
     }
 }
