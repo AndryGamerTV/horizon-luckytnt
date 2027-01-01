@@ -1,7 +1,7 @@
 id = "luckytnt"
 name = "Lucky TNT (Horizon)"
-version = "0.1.2"
-description = "Clean-room pack of 12 explosive custom TNTs for Horizon 26.4.1 (TNT x5, TNT x20, Nuclear, Cluster, Lava, Ice, Water, Tunnel, Meteor, Lightning, Bouncy, Obsidian Buster)."
+version = "0.2.0"
+description = "200 unique clean-room TNTs across 10 categories in a dedicated Lucky TNT creative tab for Horizon 26.4.1."
 authors = ["AndryGamerTV"]
 api = "0.2"
 side = "both"

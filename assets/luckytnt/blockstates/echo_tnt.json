@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "luckytnt:block/echo_tnt"
+    }
+  }
+}

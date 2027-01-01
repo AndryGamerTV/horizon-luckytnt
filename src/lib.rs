@@ -1,105 +1,37 @@
-//! Lucky TNT (Horizon) — clean-room native mod (`api = "0.2"`) for Horizon 26.4.1.
+//! Lucky TNT (Horizon) v0.2.0 — 200 unique clean-room TNTs in a dedicated creative tab.
 //!
-//! Twelve custom explosive TNT blocks with original Fuse ticking, redstone ignition,
-//! flint & steel / fire charge ignition, chain explosions, creative tab entries, and `/ltnt`.
+//! Features:
+//! - 200 unique TNT blocks across 10 themed categories (`src/defs.rs`)
+//! - Dedicated `Lucky TNT` creative tab (`data/luckytnt/horizon/creative_tab/lucky_tnt.json`)
+//! - Triggers: flint & steel, fire charge, redstone signal, chain explosions
+//! - Fuse warning sound & particles on server tick
+//! - `/ltnt list`, `/ltnt give <id>`, `/ltnt pack <category>`, `/ltnt random`
 
+mod defs;
+
+use defs::{Behavior, Category, TntDef, TNTS};
 use mod_api::item::item_stack::ItemStack;
 use mod_api::{
-    BlockClick, BlockPart, BlockState, BlockUpdateFlags, BuildCreativeModeTabContentsEvent,
-    ClientHost, Command, ExplosionInteraction, ExplosionSettings, Flow, Hooks, HostSide,
-    InteractionResult, ItemKey, LevelDimension, LevelRef, LevelTickPostEvent,
-    LevelTicksHost, NeighborChangedEvent, OnBlockExplodedEvent, ParticleKey, ParticleOptions,
-    PlayerCommandEvent, RegisterCommandsEvent, Registrar, RegistrationContext, ServerHost,
-    SoundSource, SpawnReason, Text, UseItemOnEvent,
+    BlockClick, BlockPart, BlockState, BlockUpdateFlags, Command, ExplosionInteraction,
+    ExplosionSettings, Flow, Hooks, HostSide, InteractionResult, ItemKey, LevelDimension,
+    LevelRef, LevelTickPostEvent, LevelTicksHost, NeighborChangedEvent, OnBlockExplodedEvent,
+    ParticleKey, ParticleOptions, PlayerCommandEvent, RegisterCommandsEvent, Registrar,
+    RegistrationContext, ServerHost, SoundSource, SpawnReason, Text, UseItemOnEvent,
 };
 use std::sync::{Arc, Mutex, OnceLock};
 
 const MOD_ID: &str = "luckytnt";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TntKind {
-    X5,
-    X20,
-    Nuclear,
-    Cluster,
-    Lava,
-    Ice,
-    Water,
-    Tunnel,
-    Meteor,
-    Lightning,
-    Bouncy,
-    ObsidianBuster,
-}
-
-impl TntKind {
-    const ALL: &'static [TntKind] = &[
-        TntKind::X5,
-        TntKind::X20,
-        TntKind::Nuclear,
-        TntKind::Cluster,
-        TntKind::Lava,
-        TntKind::Ice,
-        TntKind::Water,
-        TntKind::Tunnel,
-        TntKind::Meteor,
-        TntKind::Lightning,
-        TntKind::Bouncy,
-        TntKind::ObsidianBuster,
-    ];
-
-    fn name(self) -> &'static str {
-        match self {
-            TntKind::X5 => "tnt_x5",
-            TntKind::X20 => "tnt_x20",
-            TntKind::Nuclear => "nuclear_tnt",
-            TntKind::Cluster => "cluster_tnt",
-            TntKind::Lava => "lava_tnt",
-            TntKind::Ice => "ice_tnt",
-            TntKind::Water => "water_tnt",
-            TntKind::Tunnel => "tunnel_tnt",
-            TntKind::Meteor => "meteor_tnt",
-            TntKind::Lightning => "lightning_tnt",
-            TntKind::Bouncy => "bouncy_tnt",
-            TntKind::ObsidianBuster => "obsidian_buster",
-        }
-    }
-
-    fn id(self) -> String {
-        format!("{MOD_ID}:{}", self.name())
-    }
-
-    fn from_short(s: &str) -> Option<TntKind> {
-        let s = s.strip_prefix("luckytnt:").unwrap_or(s);
-        Self::ALL.iter().copied().find(|k| k.name() == s)
-    }
-
-    fn fuse_ticks(self) -> i32 {
-        match self {
-            TntKind::X5 => 60,
-            TntKind::X20 => 90,
-            TntKind::Nuclear => 140,
-            TntKind::Cluster => 60,
-            TntKind::Lava => 70,
-            TntKind::Ice => 60,
-            TntKind::Water => 60,
-            TntKind::Tunnel => 50,
-            TntKind::Meteor => 100,
-            TntKind::Lightning => 60,
-            TntKind::Bouncy => 40,
-            TntKind::ObsidianBuster => 70,
-        }
-    }
-}
-
 struct RegisteredKeys {
-    items: Vec<(TntKind, ItemKey)>,
+    items: Vec<ItemKey>,
     smoke: ParticleKey,
     flame: ParticleKey,
     explosion: ParticleKey,
     snowflake: ParticleKey,
     lava: ParticleKey,
     splash: ParticleKey,
+    portal: ParticleKey,
+    spark: ParticleKey,
 }
 
 static KEYS: OnceLock<RegisteredKeys> = OnceLock::new();
@@ -108,13 +40,10 @@ static KEYS: OnceLock<RegisteredKeys> = OnceLock::new();
 struct PrimedTnt {
     dim: String,
     pos: [i32; 3],
-    kind: TntKind,
+    index: usize,
     fuse: i32,
-    /// Horizontal direction for Tunnel / Bouncy TNTs.
     dir: [i32; 2],
-    /// Remaining bounces (for Bouncy) or stage index (for secondary Cluster sub-munitions).
     stage: u8,
-    /// If true, this is a virtual secondary burst (do not remove block on prime).
     virtual_burst: bool,
 }
 
@@ -142,7 +71,7 @@ impl ModState {
         (self.next_u32() as f64) / (u32::MAX as f64)
     }
 
-    fn queue_prime(&mut self, dim: String, pos: [i32; 3], kind: TntKind, dir: [i32; 2], fuse: i32) {
+    fn queue_prime(&mut self, dim: String, pos: [i32; 3], index: usize, dir: [i32; 2], fuse: i32) {
         if self.active.iter().any(|p| p.dim == dim && p.pos == pos)
             || self.pending_prime.iter().any(|p| p.dim == dim && p.pos == pos)
         {
@@ -151,7 +80,7 @@ impl ModState {
         self.pending_prime.push(PrimedTnt {
             dim,
             pos,
-            kind,
+            index,
             fuse,
             dir,
             stage: 0,
@@ -172,36 +101,34 @@ fn state() -> &'static Mutex<ModState> {
     })
 }
 
-fn dim_to_id(dim: LevelDimension, host: &dyn mod_api::Host) -> String {
+fn next_rand_u32() -> u32 {
+    state().lock().map(|mut s| s.next_u32()).unwrap_or(1)
+}
+
+fn dim_to_id(dim: LevelDimension) -> String {
     match dim {
         LevelDimension::Overworld => "minecraft:overworld".to_owned(),
         LevelDimension::Nether => "minecraft:the_nether".to_owned(),
         LevelDimension::End => "minecraft:the_end".to_owned(),
-        LevelDimension::Custom(key) => {
-            let _ = host;
-            let _ = key;
-            "minecraft:overworld".to_owned()
-        }
+        LevelDimension::Custom(_) => "minecraft:overworld".to_owned(),
     }
 }
 
 fn player_cardinal_dir(host: &dyn mod_api::Host, click: &BlockClick<'_>) -> [i32; 2] {
-    let px = click.hit.point[0];
-    let pz = click.hit.point[2];
-    let dx = (click.pos[0] as f64 + 0.5) - px;
-    let dz = (click.pos[2] as f64 + 0.5) - pz;
     if let Some(player) = host.player(click.player) {
         if let Some(rot) = player.entity().rotation(host) {
             let yaw = rot[0].to_radians();
             let fx = -yaw.sin() as f64;
             let fz = yaw.cos() as f64;
-            if fx.abs() >= fz.abs() {
-                return [if fx >= 0.0 { 1 } else { -1 }, 0];
+            return if fx.abs() >= fz.abs() {
+                [if fx >= 0.0 { 1 } else { -1 }, 0]
             } else {
-                return [0, if fz >= 0.0 { 1 } else { -1 }];
-            }
+                [0, if fz >= 0.0 { 1 } else { -1 }]
+            };
         }
     }
+    let dx = (click.pos[0] as f64 + 0.5) - click.hit.point[0];
+    let dz = (click.pos[2] as f64 + 0.5) - click.hit.point[2];
     if dx.abs() >= dz.abs() {
         [if dx >= 0.0 { 1 } else { -1 }, 0]
     } else {
@@ -213,8 +140,10 @@ fn is_igniter(host: &dyn mod_api::Host, stack: Option<&ItemStack>) -> bool {
     let Some(stack) = stack else {
         return false;
     };
-    let id = stack.item().id(host);
-    matches!(id.as_str(), "minecraft:flint_and_steel" | "minecraft:fire_charge")
+    matches!(
+        stack.item().id(host).as_str(),
+        "minecraft:flint_and_steel" | "minecraft:fire_charge"
+    )
 }
 
 fn block_state(host: &dyn mod_api::Host, id: &str) -> Option<BlockState> {
@@ -231,12 +160,30 @@ fn set_block(level: LevelRef, host: &mut dyn ServerHost, pos: [i32; 3], state: B
     );
 }
 
-fn safe_explode(level: LevelRef, host: &mut dyn ServerHost, center: [f64; 3], radius: f32, fire: bool) {
+fn is_bedrock(level: LevelRef, host: &dyn mod_api::Host, pos: [i32; 3]) -> bool {
+    level
+        .block_state(host, pos)
+        .is_some_and(|s| s.block().id(host) == "minecraft:bedrock")
+}
+
+fn is_air(level: LevelRef, host: &dyn mod_api::Host, pos: [i32; 3]) -> bool {
+    level
+        .block_state(host, pos)
+        .is_some_and(|s| s.block().id(host) == "minecraft:air")
+}
+
+fn safe_explode(
+    level: LevelRef,
+    host: &mut dyn ServerHost,
+    center: [f64; 3],
+    radius: f32,
+    fire: bool,
+) {
     let _ = level.explode(
         host,
         None,
         center,
-        radius,
+        radius.clamp(1.0, 26.0),
         fire,
         ExplosionInteraction::Tnt,
         ExplosionSettings::default(),
@@ -256,100 +203,104 @@ fn send_particle(
     let _ = level.send_particles(host, &opts, None, center, spread, speed, count);
 }
 
-fn detonate(level: LevelRef, host: &mut dyn ServerHost, tnt: &PrimedTnt) {
+fn particle_by_tag(tag: u8) -> Option<ParticleKey> {
+    let k = KEYS.get()?;
+    Some(match tag {
+        1 => k.flame,
+        2 => k.explosion,
+        3 => k.snowflake,
+        4 => k.lava,
+        5 => k.splash,
+        6 => k.portal,
+        7 => k.spark,
+        _ => k.smoke,
+    })
+}
+
+fn detonate_def(level: LevelRef, host: &mut dyn ServerHost, def: &TntDef, tnt: &PrimedTnt) {
     let cx = tnt.pos[0] as f64 + 0.5;
     let cy = tnt.pos[1] as f64 + 0.5;
     let cz = tnt.pos[2] as f64 + 0.5;
     let center = [cx, cy, cz];
-    let keys = KEYS.get();
+    let p1 = def.p1;
+    let p2 = def.p2;
+    let fire = def.fire;
 
-    match tnt.kind {
-        TntKind::X5 => {
-            safe_explode(level, host, center, 10.0, false);
-            for (ox, oz) in [(2.5, 0.0), (-2.5, 0.0), (0.0, 2.5), (0.0, -2.5)] {
-                safe_explode(level, host, [cx + ox, cy, cz + oz], 6.0, false);
-            }
-        }
-        TntKind::X20 => {
-            safe_explode(level, host, center, 16.0, true);
-            for i in 0..8 {
-                let a = (i as f64) * std::f64::consts::TAU / 8.0;
-                safe_explode(
-                    level,
-                    host,
-                    [cx + a.cos() * 7.0, cy - 1.0, cz + a.sin() * 7.0],
-                    10.0,
-                    false,
-                );
-            }
-            safe_explode(level, host, [cx, cy - 5.0, cz], 12.0, false);
-        }
-        TntKind::Nuclear => {
-            safe_explode(level, host, center, 20.0, true);
-            for ring in [8.0_f64, 15.0_f64] {
-                let n = if ring < 10.0 { 8 } else { 12 };
+    match def.behavior {
+        Behavior::Blast => {
+            safe_explode(level, host, center, p1 as f32, fire);
+            if p2 > 0 {
+                let n = p2.clamp(2, 8) as usize;
+                let off = (p1 as f64 * 0.45).max(2.5);
                 for i in 0..n {
                     let a = (i as f64) * std::f64::consts::TAU / (n as f64);
                     safe_explode(
                         level,
                         host,
-                        [cx + a.cos() * ring, cy - 2.0, cz + a.sin() * ring],
-                        10.0,
-                        true,
+                        [cx + a.cos() * off, cy - 0.5, cz + a.sin() * off],
+                        (p1 as f32 * 0.65).max(3.5),
+                        fire,
                     );
                 }
             }
-            // Mushroom plume
-            if let Some(k) = keys {
-                for y in 0..18 {
-                    let w = if y > 12 { 5.0 } else { 1.8 };
+        }
+        Behavior::MultiRing => {
+            safe_explode(level, host, center, p1 as f32, fire);
+            let rings = p2.clamp(1, 3) as i32;
+            for ring in 1..=rings {
+                let dist = ring as f64 * 7.5;
+                let count = 6 + ring * 4;
+                for i in 0..count {
+                    let a = (i as f64) * std::f64::consts::TAU / (count as f64);
+                    safe_explode(
+                        level,
+                        host,
+                        [cx + a.cos() * dist, cy - 1.5, cz + a.sin() * dist],
+                        (p1 as f32 * 0.6).max(5.0),
+                        fire,
+                    );
+                }
+            }
+            if let Some(pk) = particle_by_tag(def.particle) {
+                for y in 0..16 {
+                    let w = if y > 10 { 5.0 } else { 1.8 };
                     send_particle(
                         level,
                         host,
-                        k.smoke,
+                        pk,
                         [cx, cy + y as f64 * 1.4, cz],
                         [w, 0.8, w],
-                        0.04,
-                        28,
+                        0.05,
+                        22,
                     );
-                    if y < 10 {
-                        send_particle(
-                            level,
-                            host,
-                            k.flame,
-                            [cx, cy + y as f64 * 1.1, cz],
-                            [1.6, 0.6, 1.6],
-                            0.05,
-                            18,
-                        );
-                    }
                 }
-                send_particle(level, host, k.explosion, [cx, cy + 16.0, cz], [6.0, 2.0, 6.0], 0.1, 20);
             }
             let _ = level.play_sound(
                 host,
                 "minecraft:entity.generic.explode",
                 center,
                 SoundSource::Blocks,
-                6.0,
-                0.45,
+                5.0,
+                0.5,
             );
         }
-        TntKind::Cluster => {
+        Behavior::Cluster => {
             if tnt.stage == 0 {
-                safe_explode(level, host, center, 5.0, false);
+                safe_explode(level, host, center, 4.5, fire);
+                let count = p1.clamp(4, 20) as usize;
+                let spread = p2.clamp(4, 16) as f64;
                 if let Ok(mut st) = state().lock() {
-                    for i in 0..10 {
-                        let a = (i as f64) * std::f64::consts::TAU / 10.0;
-                        let dist = 4.0 + st.next_f64() * 7.0;
+                    for i in 0..count {
+                        let a = (i as f64) * std::f64::consts::TAU / (count as f64);
+                        let dist = 2.5 + st.next_f64() * spread;
                         let dx = (a.cos() * dist).round() as i32;
                         let dz = (a.sin() * dist).round() as i32;
-                        let dy = (st.next_f64() * 4.0).round() as i32;
-                        let delay = 12 + (st.next_u32() % 28) as i32;
+                        let dy = (st.next_f64() * 3.0).round() as i32;
+                        let delay = 8 + (st.next_u32() % 28) as i32;
                         st.active.push(PrimedTnt {
                             dim: tnt.dim.clone(),
                             pos: [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz],
-                            kind: TntKind::Cluster,
+                            index: tnt.index,
                             fuse: delay,
                             dir: [0, 0],
                             stage: 1,
@@ -358,43 +309,65 @@ fn detonate(level: LevelRef, host: &mut dyn ServerHost, tnt: &PrimedTnt) {
                     }
                 }
             } else {
-                safe_explode(level, host, center, 4.5, false);
+                safe_explode(level, host, center, 4.5, fire);
             }
         }
-        TntKind::Lava => {
-            safe_explode(level, host, center, 8.0, true);
-            let lava = block_state(host, "minecraft:lava");
-            let magma = block_state(host, "minecraft:magma_block");
-            let r: i32 = 8;
+        Behavior::Bounce => {
+            safe_explode(level, host, center, p1.clamp(3, 10) as f32, fire);
+            let max_bounces = p2.clamp(2, 8) as u8;
+            if tnt.stage < max_bounces {
+                let [dx, dz] = if tnt.dir == [0, 0] { [1, 0] } else { tnt.dir };
+                let step = 4 + (tnt.stage as i32 % 3);
+                if let Ok(mut st) = state().lock() {
+                    st.active.push(PrimedTnt {
+                        dim: tnt.dim.clone(),
+                        pos: [tnt.pos[0] + dx * step, tnt.pos[1], tnt.pos[2] + dz * step],
+                        index: tnt.index,
+                        fuse: 14,
+                        dir: [dx, dz],
+                        stage: tnt.stage + 1,
+                        virtual_burst: true,
+                    });
+                }
+            }
+        }
+        Behavior::FluidSphere => {
+            safe_explode(level, host, center, (p1 as f32 * 0.9).max(5.0), fire);
+            let primary = block_state(host, def.block_a);
+            let rim = block_state(host, def.block_b);
+            let r = p1.clamp(4, 12) as i32;
+            let depth = p2.clamp(1, 5) as i32;
             for dx in -r..=r {
                 for dz in -r..=r {
-                    let dist_sq = dx * dx + dz * dz;
-                    if dist_sq > r * r {
+                    let d2 = dx * dx + dz * dz;
+                    if d2 > r * r {
                         continue;
                     }
                     let px = tnt.pos[0] + dx;
                     let pz = tnt.pos[2] + dz;
-                    if dist_sq <= (r - 2) * (r - 2) {
-                        if let Some(st) = lava {
-                            for dy in -3..=-1 {
-                                set_block(level, host, [px, tnt.pos[1] + dy, pz], st);
+                    if d2 <= (r - 2).max(1) * (r - 2).max(1) {
+                        if let Some(st) = primary {
+                            for dy in -depth..=0 {
+                                let p = [px, tnt.pos[1] + dy, pz];
+                                if !is_bedrock(level, host, p) {
+                                    set_block(level, host, p, st);
+                                }
                             }
                         }
-                    } else if let Some(st) = magma {
-                        set_block(level, host, [px, tnt.pos[1] - 1, pz], st);
+                    } else if let Some(st) = rim {
+                        let p = [px, tnt.pos[1] - 1, pz];
+                        if !is_bedrock(level, host, p) {
+                            set_block(level, host, p, st);
+                        }
                     }
                 }
             }
-            if let Some(k) = keys {
-                send_particle(level, host, k.lava, center, [5.0, 2.0, 5.0], 0.1, 80);
-            }
         }
-        TntKind::Ice => {
-            let packed_ice = block_state(host, "minecraft:packed_ice");
-            let blue_ice = block_state(host, "minecraft:blue_ice");
-            let snow = block_state(host, "minecraft:snow_block");
-            let air = block_state(host, "minecraft:air");
-            let r: i32 = 9;
+        Behavior::ReplaceSphere => {
+            let a = block_state(host, def.block_a);
+            let b = block_state(host, def.block_b);
+            let r = p1.clamp(3, 12) as i32;
+            let mode = p2; // 0 = solid replace, 1 = surface/top replace, 2 = clear non-bedrock, 3 = checkerboard
             for dx in -r..=r {
                 for dy in -r..=r {
                     for dz in -r..=r {
@@ -403,87 +376,92 @@ fn detonate(level: LevelRef, host: &mut dyn ServerHost, tnt: &PrimedTnt) {
                             continue;
                         }
                         let p = [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz];
-                        let Some(cur) = level.block_state(host, p) else {
-                            continue;
-                        };
-                        let id = cur.block().id(host);
-                        if id == "minecraft:bedrock" || id == "minecraft:air" {
+                        if mode != 4 && is_bedrock(level, host, p) {
                             continue;
                         }
-                        if id == "minecraft:water" || id == "minecraft:lava" {
-                            if let Some(st) = packed_ice {
-                                set_block(level, host, p, st);
-                            }
-                        } else if d2 <= (r - 3) * (r - 3) {
-                            if let Some(st) = blue_ice {
-                                set_block(level, host, p, st);
-                            }
-                        } else if d2 <= (r - 1) * (r - 1) {
-                            if let Some(st) = packed_ice {
-                                set_block(level, host, p, st);
-                            }
-                        } else if dy >= 0 {
-                            if let Some(st) = snow {
-                                set_block(level, host, p, st);
-                            }
-                        } else if let Some(st) = air {
-                            let _ = st;
-                        }
-                    }
-                }
-            }
-            if let Some(k) = keys {
-                send_particle(level, host, k.snowflake, center, [6.0, 4.0, 6.0], 0.08, 120);
-            }
-            let _ = level.play_sound(
-                host,
-                "minecraft:block.glass.break",
-                center,
-                SoundSource::Blocks,
-                3.0,
-                0.7,
-            );
-        }
-        TntKind::Water => {
-            safe_explode(level, host, center, 8.0, false);
-            let water = block_state(host, "minecraft:water");
-            let r: i32 = 8;
-            if let Some(st) = water {
-                for dx in -r..=r {
-                    for dz in -r..=r {
-                        if dx * dx + dz * dz <= r * r {
-                            for dy in -3..=0 {
-                                let p = [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz];
-                                if let Some(cur) = level.block_state(host, p) {
-                                    if cur.block().id(host) == "minecraft:air" {
+                        match mode {
+                            0 => {
+                                if !is_air(level, host, p) {
+                                    let st = if (dx + dy + dz).abs() % 3 == 0 { b.or(a) } else { a };
+                                    if let Some(st) = st {
                                         set_block(level, host, p, st);
                                     }
+                                }
+                            }
+                            1 => {
+                                // Only paint surface blocks (non-air with air above)
+                                let above = [p[0], p[1] + 1, p[2]];
+                                if !is_air(level, host, p) && is_air(level, host, above) {
+                                    let pick = if (next_rand_u32() % 4) == 0 { b.or(a) } else { a };
+                                    if let Some(st) = pick {
+                                        set_block(level, host, p, st);
+                                    }
+                                }
+                            }
+                            2 | 4 => {
+                                if let Some(st) = a {
+                                    set_block(level, host, p, st);
+                                }
+                            }
+                            _ => {
+                                let st = if (dx + dy + dz) % 2 == 0 { a } else { b.or(a) };
+                                if let Some(st) = st {
+                                    set_block(level, host, p, st);
                                 }
                             }
                         }
                     }
                 }
             }
-            if let Some(k) = keys {
-                send_particle(level, host, k.splash, center, [6.0, 2.5, 6.0], 0.2, 140);
+            if def.fire {
+                safe_explode(level, host, center, 4.0, true);
             }
+            let _ = level.play_sound(
+                host,
+                "minecraft:entity.generic.explode",
+                center,
+                SoundSource::Blocks,
+                3.0,
+                0.85,
+            );
         }
-        TntKind::Tunnel => {
+        Behavior::Tunnel => {
             let [fx, fz] = if tnt.dir == [0, 0] { [1, 0] } else { tnt.dir };
             let [rx, rz] = [-fz, fx];
-            let air = block_state(host, "minecraft:air");
-            if let Some(air_state) = air {
-                for step in 0..28_i32 {
-                    for side in -2..=2_i32 {
-                        for dy in -1..=3_i32 {
+            let len = p1.clamp(8, 48) as i32;
+            let hw = p2.clamp(1, 4) as i32;
+            if let Some(air) = block_state(host, "minecraft:air") {
+                for step in 0..len {
+                    for side in -hw..=hw {
+                        for dy in -1..=(hw + 1) {
                             let p = [
                                 tnt.pos[0] + fx * step + rx * side,
                                 tnt.pos[1] + dy,
                                 tnt.pos[2] + fz * step + rz * side,
                             ];
-                            if let Some(cur) = level.block_state(host, p) {
-                                if cur.block().id(host) != "minecraft:bedrock" {
-                                    set_block(level, host, p, air_state);
+                            if !is_bedrock(level, host, p) {
+                                set_block(level, host, p, air);
+                            }
+                            if def.block_a != "minecraft:air" && step == 0 && dy == -1 {
+                                if let Some(st) = block_state(host, def.block_a) {
+                                    set_block(level, host, p, st);
+                                }
+                            }
+                        }
+                    }
+                }
+                if fire {
+                    // Cross tunnel
+                    for step in -(len / 2)..=(len / 2) {
+                        for side in -1..=1_i32 {
+                            for dy in -1..=2_i32 {
+                                let p = [
+                                    tnt.pos[0] + rx * step + fx * side,
+                                    tnt.pos[1] + dy,
+                                    tnt.pos[2] + rz * step + fz * side,
+                                ];
+                                if !is_bedrock(level, host, p) {
+                                    set_block(level, host, p, air);
                                 }
                             }
                         }
@@ -491,129 +469,317 @@ fn detonate(level: LevelRef, host: &mut dyn ServerHost, tnt: &PrimedTnt) {
                 }
             }
             safe_explode(level, host, center, 3.5, false);
-            safe_explode(
-                level,
-                host,
-                [cx + (fx * 14) as f64, cy + 1.0, cz + (fz * 14) as f64],
-                3.0,
-                false,
-            );
-            let _ = level.play_sound(
-                host,
-                "minecraft:entity.generic.explode",
-                center,
-                SoundSource::Blocks,
-                3.0,
-                0.8,
-            );
         }
-        TntKind::Meteor => {
-            let fire = block_state(host, "minecraft:fire");
-            let magma = block_state(host, "minecraft:magma_block");
-            let obsidian = block_state(host, "minecraft:obsidian");
-            safe_explode(level, host, center, 13.0, true);
-            // Diagonal fiery trail from the sky
-            if let Some(k) = keys {
-                for s in 0..24 {
-                    let f = s as f64;
-                    send_particle(
-                        level,
-                        host,
-                        k.flame,
-                        [cx - f * 0.7, cy + f * 1.4, cz - f * 0.4],
-                        [1.2, 1.2, 1.2],
-                        0.05,
-                        18,
-                    );
-                    send_particle(
-                        level,
-                        host,
-                        k.smoke,
-                        [cx - f * 0.7, cy + f * 1.4, cz - f * 0.4],
-                        [1.8, 1.8, 1.8],
-                        0.03,
-                        14,
-                    );
-                }
-            }
-            // Meteor core at impact
-            for dx in -2..=2_i32 {
-                for dy in -2..=1_i32 {
-                    for dz in -2..=2_i32 {
-                        let d2 = dx * dx + dy * dy + dz * dz;
-                        if d2 <= 5 {
-                            let target = if d2 <= 2 { magma } else { obsidian };
-                            if let Some(st) = target {
-                                set_block(level, host, [tnt.pos[0] + dx, tnt.pos[1] - 2 + dy, tnt.pos[2] + dz], st);
-                            }
-                        } else if dy == 1 {
-                            if let Some(st) = fire {
-                                set_block(level, host, [tnt.pos[0] + dx, tnt.pos[1] + 1, tnt.pos[2] + dz], st);
-                            }
-                        }
+        Behavior::Shaft => {
+            let depth = p1.clamp(6, 64) as i32;
+            let r = p2.clamp(1, 5) as i32;
+            if let Some(air) = block_state(host, "minecraft:air") {
+                for dy in 0..=depth {
+                    let y = tnt.pos[1] - dy;
+                    if y <= -63 {
+                        break;
                     }
-                }
-            }
-        }
-        TntKind::Lightning => {
-            safe_explode(level, host, center, 4.0, false);
-            for i in 0..12 {
-                let a = (i as f64) * std::f64::consts::TAU / 12.0;
-                let r = if i % 2 == 0 { 4.0 } else { 9.0 };
-                let _ = level.spawn_mob(
-                    host,
-                    "minecraft:lightning_bolt",
-                    [cx + a.cos() * r, cy, cz + a.sin() * r],
-                    SpawnReason::Triggered,
-                );
-            }
-            let _ = level.spawn_mob(host, "minecraft:lightning_bolt", center, SpawnReason::Triggered);
-        }
-        TntKind::Bouncy => {
-            safe_explode(level, host, center, 5.5, false);
-            if tnt.stage < 3 {
-                let [dx, dz] = if tnt.dir == [0, 0] { [1, 0] } else { tnt.dir };
-                let next_pos = [tnt.pos[0] + dx * 6, tnt.pos[1] + 1, tnt.pos[2] + dz * 6];
-                if let Ok(mut st) = state().lock() {
-                    st.active.push(PrimedTnt {
-                        dim: tnt.dim.clone(),
-                        pos: next_pos,
-                        kind: TntKind::Bouncy,
-                        fuse: 18,
-                        dir: [dx, dz],
-                        stage: tnt.stage + 1,
-                        virtual_burst: true,
-                    });
-                }
-            }
-        }
-        TntKind::ObsidianBuster => {
-            let air = block_state(host, "minecraft:air");
-            let r: i32 = 5;
-            if let Some(air_state) = air {
-                for dx in -r..=r {
-                    for dy in -r..=r {
+                    for dx in -r..=r {
                         for dz in -r..=r {
-                            if dx * dx + dy * dy + dz * dz <= r * r {
-                                let p = [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz];
-                                if let Some(cur) = level.block_state(host, p) {
-                                    let bid = cur.block().id(host);
-                                    if bid != "minecraft:bedrock" && bid != "minecraft:air" {
-                                        set_block(level, host, p, air_state);
-                                    }
+                            if dx * dx + dz * dz <= r * r {
+                                let p = [tnt.pos[0] + dx, y, tnt.pos[2] + dz];
+                                if !is_bedrock(level, host, p) {
+                                    set_block(level, host, p, air);
                                 }
                             }
                         }
                     }
                 }
             }
-            safe_explode(level, host, center, 6.0, false);
+            safe_explode(level, host, center, 3.5, fire);
+        }
+        Behavior::Quarry => {
+            let r = p1.clamp(4, 14) as i32;
+            let h = p2.clamp(4, 16) as i32;
+            if let Some(air) = block_state(host, "minecraft:air") {
+                for dx in -r..=r {
+                    for dz in -r..=r {
+                        for dy in -h..=h {
+                            let p = [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz];
+                            if !is_bedrock(level, host, p) {
+                                set_block(level, host, p, air);
+                            }
+                        }
+                    }
+                }
+            }
+            safe_explode(level, host, center, 4.0, fire);
+        }
+        Behavior::Structure => {
+            let a = block_state(host, def.block_a);
+            let b = block_state(host, def.block_b).or(a);
+            let air = block_state(host, "minecraft:air");
+            let r = p1.clamp(3, 10) as i32;
+            let kind = p2;
+            match kind {
+                0 => {
+                    // Solid cube
+                    if let Some(st) = a {
+                        for dx in -r..=r {
+                            for dy in 0..=(r * 2) {
+                                for dz in -r..=r {
+                                    set_block(level, host, [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz], st);
+                                }
+                            }
+                        }
+                    }
+                }
+                1 => {
+                    // Hollow cube / bunker / house
+                    for dx in -r..=r {
+                        for dy in 0..=(r * 2) {
+                            for dz in -r..=r {
+                                let shell = dx.abs() == r || dz.abs() == r || dy == 0 || dy == r * 2;
+                                let p = [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz];
+                                if shell {
+                                    let st = if dy == 0 || dy == r * 2 { b } else { a };
+                                    if let Some(st) = st {
+                                        set_block(level, host, p, st);
+                                    }
+                                } else if let Some(st) = air {
+                                    set_block(level, host, p, st);
+                                }
+                            }
+                        }
+                    }
+                }
+                2 => {
+                    // Pyramid
+                    for dy in 0..=r {
+                        let hw = r - dy;
+                        let st = if dy == r { b } else { a };
+                        if let Some(st) = st {
+                            for dx in -hw..=hw {
+                                for dz in -hw..=hw {
+                                    set_block(level, host, [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz], st);
+                                }
+                            }
+                        }
+                    }
+                }
+                3 => {
+                    // Hollow dome / sphere
+                    for dx in -r..=r {
+                        for dy in 0..=r {
+                            for dz in -r..=r {
+                                let d2 = dx * dx + dy * dy + dz * dz;
+                                let p = [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz];
+                                if d2 <= r * r && d2 >= (r - 1) * (r - 1) {
+                                    if let Some(st) = a {
+                                        set_block(level, host, p, st);
+                                    }
+                                } else if d2 < (r - 1) * (r - 1) {
+                                    if let Some(st) = air {
+                                        set_block(level, host, p, st);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                4 => {
+                    // Tower / pillar
+                    let h = (r * 3).min(24);
+                    for dy in 0..h {
+                        for dx in -2..=2_i32 {
+                            for dz in -2..=2_i32 {
+                                let rim = dx.abs() == 2 || dz.abs() == 2;
+                                let p = [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz];
+                                if rim || dy == 0 || dy == h - 1 {
+                                    let st = if dy % 4 == 0 { b } else { a };
+                                    if let Some(st) = st {
+                                        set_block(level, host, p, st);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                5 => {
+                    // Bridge / platform / road
+                    let [fx, fz] = if tnt.dir == [0, 0] { [1, 0] } else { tnt.dir };
+                    let [rx, rz] = [-fz, fx];
+                    let len = (r * 3).min(28);
+                    for s in 0..len {
+                        for w in -2..=2_i32 {
+                            let p = [tnt.pos[0] + fx * s + rx * w, tnt.pos[1] - 1, tnt.pos[2] + fz * s + rz * w];
+                            let st = if w.abs() == 2 { b } else { a };
+                            if let Some(st) = st {
+                                set_block(level, host, p, st);
+                            }
+                        }
+                    }
+                }
+                _ => {
+                    // Wall
+                    let [fx, fz] = if tnt.dir == [0, 0] { [1, 0] } else { tnt.dir };
+                    let [rx, rz] = [-fz, fx];
+                    for w in -r..=r {
+                        for dy in 0..6_i32 {
+                            let p = [tnt.pos[0] + rx * w, tnt.pos[1] + dy, tnt.pos[2] + rz * w];
+                            let st = if dy == 5 && w % 2 == 0 { b } else { a };
+                            if let Some(st) = st {
+                                set_block(level, host, p, st);
+                            }
+                        }
+                    }
+                }
+            }
+            let _ = level.play_sound(
+                host,
+                "minecraft:block.anvil.use",
+                center,
+                SoundSource::Blocks,
+                2.0,
+                1.0,
+            );
+        }
+        Behavior::Meteor => {
+            let count = p1.clamp(1, 7) as usize;
+            let core = block_state(host, def.block_a);
+            let crust = block_state(host, def.block_b);
+            for i in 0..count {
+                let ox = if i == 0 { 0.0 } else { (next_rand_u32() % 18) as f64 - 9.0 };
+                let oz = if i == 0 { 0.0 } else { (next_rand_u32() % 18) as f64 - 9.0 };
+                let mx = cx + ox;
+                let mz = cz + oz;
+                safe_explode(level, host, [mx, cy, mz], if i == 0 { 11.0 } else { 6.5 }, fire);
+                if let Some(pk) = particle_by_tag(def.particle) {
+                    for s in 0..16 {
+                        let f = s as f64;
+                        send_particle(level, host, pk, [mx - f * 0.6, cy + f * 1.3, mz - f * 0.4], [1.2, 1.2, 1.2], 0.05, 14);
+                    }
+                }
+                let bx = mx.floor() as i32;
+                let bz = mz.floor() as i32;
+                for dx in -2..=2_i32 {
+                    for dy in -2..=1_i32 {
+                        for dz in -2..=2_i32 {
+                            let d2 = dx * dx + dy * dy + dz * dz;
+                            if d2 <= 5 {
+                                let st = if d2 <= 2 { core } else { crust };
+                                if let Some(st) = st {
+                                    set_block(level, host, [bx + dx, tnt.pos[1] - 1 + dy, bz + dz], st);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Behavior::LightningStorm => {
+            safe_explode(level, host, center, 3.5, fire);
+            let count = p1.clamp(4, 24) as usize;
+            let rad = p2.clamp(4, 16) as f64;
+            for i in 0..count {
+                let a = (i as f64) * std::f64::consts::TAU / (count as f64);
+                let dist = if i % 2 == 0 { rad * 0.45 } else { rad };
+                let _ = level.spawn_mob(
+                    host,
+                    "minecraft:lightning_bolt",
+                    [cx + a.cos() * dist, cy, cz + a.sin() * dist],
+                    SpawnReason::Triggered,
+                );
+            }
+            let _ = level.spawn_mob(host, "minecraft:lightning_bolt", center, SpawnReason::Triggered);
+        }
+        Behavior::MobSwarm => {
+            safe_explode(level, host, center, 2.5, fire);
+            let count = p1.clamp(3, 18) as usize;
+            for i in 0..count {
+                let a = (i as f64) * std::f64::consts::TAU / (count as f64);
+                let dist = 1.5 + (i % 4) as f64 * 1.2;
+                let mob = if i % 2 == 1 && !def.block_b.is_empty() {
+                    def.block_b
+                } else {
+                    def.block_a
+                };
+                let _ = level.spawn_mob(
+                    host,
+                    mob,
+                    [cx + a.cos() * dist, cy + 0.5, cz + a.sin() * dist],
+                    SpawnReason::Triggered,
+                );
+            }
+        }
+        Behavior::Vortex => {
+            safe_explode(level, host, center, p1.clamp(6, 18) as f32, fire);
+            if let Some(air) = block_state(host, "minecraft:air") {
+                let r = p2.clamp(4, 10) as i32;
+                for dx in -r..=r {
+                    for dy in -r..=r {
+                        for dz in -r..=r {
+                            if dx * dx + dy * dy + dz * dz <= r * r {
+                                let p = [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz];
+                                if !is_bedrock(level, host, p) {
+                                    set_block(level, host, p, air);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(pk) = particle_by_tag(def.particle) {
+                for ring in 1..=5 {
+                    let rad = ring as f64 * 2.0;
+                    for i in 0..12 {
+                        let a = (i as f64) * std::f64::consts::TAU / 12.0;
+                        send_particle(
+                            level,
+                            host,
+                            pk,
+                            [cx + a.cos() * rad, cy + 1.0, cz + a.sin() * rad],
+                            [0.4, 0.8, 0.4],
+                            0.12,
+                            10,
+                        );
+                    }
+                }
+            }
+        }
+        Behavior::FireworkShow => {
+            let count = p1.clamp(4, 18) as usize;
+            if let Some(pk) = particle_by_tag(def.particle) {
+                for i in 0..count {
+                    let a = (i as f64) * std::f64::consts::TAU / (count as f64);
+                    let r = 2.0 + (i % 5) as f64 * 2.0;
+                    let y = cy + 3.0 + (i % 4) as f64 * 3.5;
+                    send_particle(
+                        level,
+                        host,
+                        pk,
+                        [cx + a.cos() * r, y, cz + a.sin() * r],
+                        [2.0, 2.0, 2.0],
+                        0.2,
+                        35,
+                    );
+                }
+            }
+            let _ = level.play_sound(
+                host,
+                "minecraft:entity.firework_rocket.large_blast",
+                center,
+                SoundSource::Blocks,
+                4.0,
+                1.0,
+            );
+            safe_explode(level, host, center, p2.clamp(2, 8) as f32, fire);
+        }
+        Behavior::LuckyRandom => {
+            let pick = (next_rand_u32() as usize) % (TNTS.len() - 1);
+            let chosen = &TNTS[pick];
+            detonate_def(level, host, chosen, tnt);
         }
     }
 }
 
 struct LuckyTntPart {
-    kind: TntKind,
+    index: usize,
 }
 
 #[mod_api::horizon_part]
@@ -626,10 +792,11 @@ impl BlockPart for LuckyTntPart {
         if !is_igniter(host, event.click.stack) {
             return None;
         }
-        let dim = dim_to_id(event.click.dimension, host);
+        let dim = dim_to_id(event.click.dimension);
         let dir = player_cardinal_dir(host, event.click);
+        let fuse = TNTS[self.index].fuse;
         if let Ok(mut st) = state().lock() {
-            st.queue_prime(dim, event.click.pos, self.kind, dir, self.kind.fuse_ticks());
+            st.queue_prime(dim, event.click.pos, self.index, dir, fuse);
         }
         Some(InteractionResult::SuccessServer)
     }
@@ -639,14 +806,10 @@ impl BlockPart for LuckyTntPart {
         if !host.has_neighbor_signal(pos) {
             return;
         }
-        let dim = match event.dimension {
-            LevelDimension::Overworld => "minecraft:overworld".to_owned(),
-            LevelDimension::Nether => "minecraft:the_nether".to_owned(),
-            LevelDimension::End => "minecraft:the_end".to_owned(),
-            LevelDimension::Custom(_) => "minecraft:overworld".to_owned(),
-        };
+        let dim = dim_to_id(event.dimension);
+        let fuse = TNTS[self.index].fuse;
         if let Ok(mut st) = state().lock() {
-            st.queue_prime(dim, pos, self.kind, [1, 0], self.kind.fuse_ticks());
+            st.queue_prime(dim, pos, self.index, [1, 0], fuse);
         }
     }
 
@@ -654,11 +817,11 @@ impl BlockPart for LuckyTntPart {
         let pos = [event.pos.x, event.pos.y, event.pos.z];
         let dim = event.explosion.dimension.to_owned();
         if let Ok(mut st) = state().lock() {
-            let short_fuse = 10 + (st.next_u32() % 20) as i32;
+            let short_fuse = 8 + (st.next_u32() % 20) as i32;
             st.pending_prime.push(PrimedTnt {
                 dim,
                 pos,
-                kind: self.kind,
+                index: self.index,
                 fuse: short_fuse,
                 dir: [1, 0],
                 stage: 0,
@@ -674,13 +837,13 @@ struct LuckyTntMod;
 #[mod_api::horizon_mod]
 impl Hooks for LuckyTntMod {
     fn register(&self, reg: &mut dyn Registrar, _cx: &RegistrationContext) {
-        let mut items = Vec::with_capacity(TntKind::ALL.len());
-        for &kind in TntKind::ALL {
-            let id = kind.id();
+        let mut items = Vec::with_capacity(TNTS.len());
+        for (index, def) in TNTS.iter().enumerate() {
+            let id = format!("{MOD_ID}:{}", def.id);
             let block_key = reg.block_key(&id);
             let item_key = reg.item_key(&id);
-            reg.attach_block_part(block_key, MOD_ID, Arc::new(LuckyTntPart { kind }));
-            items.push((kind, item_key));
+            reg.attach_block_part(block_key, MOD_ID, Arc::new(LuckyTntPart { index }));
+            items.push(item_key);
         }
         let _ = KEYS.set(RegisteredKeys {
             items,
@@ -690,29 +853,17 @@ impl Hooks for LuckyTntMod {
             snowflake: reg.particle_key("minecraft:snowflake"),
             lava: reg.particle_key("minecraft:lava"),
             splash: reg.particle_key("minecraft:splash"),
+            portal: reg.particle_key("minecraft:portal"),
+            spark: reg.particle_key("minecraft:end_rod"),
         });
-    }
-
-    fn build_creative_mode_tab_contents(
-        &self,
-        _host: &mut dyn ClientHost,
-        event: &mut BuildCreativeModeTabContentsEvent<'_>,
-    ) {
-        if event.tab != "minecraft:redstone_blocks" {
-            return;
-        }
-        if let Some(keys) = KEYS.get() {
-            for &(_kind, item_key) in &keys.items {
-                event.items.push(ItemStack::of(item_key));
-            }
-        }
     }
 
     fn register_commands(&self, _host: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
         event.commands.push(Command::new("ltnt"));
         event.commands.push(Command::new("ltnt list"));
-        event.commands.push(Command::new("ltnt give"));
         event.commands.push(Command::new("ltnt give <tnt:word>"));
+        event.commands.push(Command::new("ltnt pack <category:word>"));
+        event.commands.push(Command::new("ltnt random"));
     }
 
     fn player_command(
@@ -729,14 +880,15 @@ impl Hooks for LuckyTntMod {
         let sub = parts.next().unwrap_or("list");
         match sub {
             "list" => {
-                let list = TntKind::ALL
+                let cats = Category::ALL
                     .iter()
-                    .map(|k| k.name())
+                    .map(|c| c.slug())
                     .collect::<Vec<_>>()
                     .join(", ");
-                event
-                    .replies
-                    .push(Text::literal(format!("Lucky TNT ({}): {list}", TntKind::ALL.len())));
+                event.replies.push(Text::literal(format!(
+                    "Lucky TNT: {} TNTs! Categories: {cats}. Use /ltnt pack <cat> | /ltnt give <id> | /ltnt random",
+                    TNTS.len()
+                )));
             }
             "give" => {
                 let Some(player) = host.player(event.player) else {
@@ -747,28 +899,61 @@ impl Hooks for LuckyTntMod {
                     event.replies.push(Text::literal("Lucky TNT keys not ready."));
                     return Flow::Cancel;
                 };
-                if let Some(name) = parts.next() {
-                    let Some(target) = TntKind::from_short(name) else {
-                        event.replies.push(Text::literal(format!("Unknown TNT: {name}")));
-                        return Flow::Cancel;
-                    };
-                    if let Some(&(_, item_key)) = keys.items.iter().find(|(k, _)| *k == target) {
-                        let _ = player.give_stack(host, ItemStack::of(item_key));
-                        event.replies.push(Text::literal(format!("Gave {}", target.id())));
-                    }
+                let Some(name) = parts.next() else {
+                    event.replies.push(Text::literal("Usage: /ltnt give <id> (or /ltnt pack <category>)"));
+                    return Flow::Cancel;
+                };
+                let clean = name.strip_prefix("luckytnt:").unwrap_or(name);
+                if let Some((idx, def)) = TNTS.iter().enumerate().find(|(_, d)| d.id == clean) {
+                    let _ = player.give_stack(host, ItemStack::of(keys.items[idx]));
+                    event.replies.push(Text::literal(format!("Gave {MOD_ID}:{}", def.id)));
                 } else {
-                    for &(_, item_key) in &keys.items {
-                        let _ = player.give_stack(host, ItemStack::of(item_key));
-                    }
-                    event
-                        .replies
-                        .push(Text::literal(format!("Gave all {} Lucky TNTs!", keys.items.len())));
+                    event.replies.push(Text::literal(format!("Unknown TNT: {name}")));
                 }
             }
+            "pack" => {
+                let Some(player) = host.player(event.player) else {
+                    event.replies.push(Text::literal("Player not found."));
+                    return Flow::Cancel;
+                };
+                let Some(keys) = KEYS.get() else {
+                    event.replies.push(Text::literal("Lucky TNT keys not ready."));
+                    return Flow::Cancel;
+                };
+                let cat_name = parts.next().unwrap_or("");
+                let Some(cat) = Category::from_slug(cat_name) else {
+                    let cats = Category::ALL
+                        .iter()
+                        .map(|c| c.slug())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    event.replies.push(Text::literal(format!("Categories: {cats}")));
+                    return Flow::Cancel;
+                };
+                let mut given = 0;
+                for (idx, def) in TNTS.iter().enumerate() {
+                    if def.category == cat {
+                        let _ = player.give_stack(host, ItemStack::of(keys.items[idx]));
+                        given += 1;
+                    }
+                }
+                event.replies.push(Text::literal(format!("Gave {given} TNTs from '{}'!", cat.slug())));
+            }
+            "random" => {
+                let Some(player) = host.player(event.player) else {
+                    event.replies.push(Text::literal("Player not found."));
+                    return Flow::Cancel;
+                };
+                let Some(keys) = KEYS.get() else {
+                    event.replies.push(Text::literal("Lucky TNT keys not ready."));
+                    return Flow::Cancel;
+                };
+                let idx = (next_rand_u32() as usize) % TNTS.len();
+                let _ = player.give_stack(host, ItemStack::of(keys.items[idx]));
+                event.replies.push(Text::literal(format!("Random TNT: {MOD_ID}:{}", TNTS[idx].id)));
+            }
             _ => {
-                event
-                    .replies
-                    .push(Text::literal("Usage: /ltnt list | /ltnt give [id]"));
+                event.replies.push(Text::literal("Usage: /ltnt list | /ltnt give <id> | /ltnt pack <category> | /ltnt random"));
             }
         }
         Flow::Cancel
@@ -818,15 +1003,8 @@ impl Hooks for LuckyTntMod {
             (to_prime, due, ticking)
         };
 
-        // Start newly primed TNTs: play sound and move into active list.
-        let air = block_state(host, "minecraft:air");
         let mut newly_active = Vec::new();
         for p in to_prime {
-            if !p.virtual_burst {
-                // Keep the block visible during fuse so the player sees it smoking!
-                // Remove it right before detonation below.
-                let _ = &air;
-            }
             let _ = level.play_sound(
                 host,
                 "minecraft:entity.tnt.primed",
@@ -843,29 +1021,26 @@ impl Hooks for LuckyTntMod {
             }
         }
 
-        // Fuse warning particles every 3 ticks.
         if let Some(keys) = KEYS.get() {
             for p in &ticking {
-                if p.fuse % 3 == 0 {
+                if p.fuse % 4 == 0 {
                     let c = [p.pos[0] as f64 + 0.5, p.pos[1] as f64 + 1.05, p.pos[2] as f64 + 0.5];
-                    send_particle(level, host, keys.smoke, c, [0.15, 0.1, 0.15], 0.02, 4);
-                    if matches!(p.kind, TntKind::Nuclear | TntKind::Meteor | TntKind::Lava)
-                        || p.fuse < 20
-                    {
-                        send_particle(level, host, keys.flame, c, [0.2, 0.12, 0.2], 0.03, 4);
+                    send_particle(level, host, keys.smoke, c, [0.16, 0.1, 0.16], 0.02, 4);
+                    if p.fuse < 20 {
+                        send_particle(level, host, keys.flame, c, [0.22, 0.12, 0.22], 0.03, 4);
                     }
                 }
             }
         }
 
-        // Detonate finished fuses.
+        let air = block_state(host, "minecraft:air");
         for p in &due {
             if !p.virtual_burst {
                 if let Some(air_state) = air {
                     set_block(level, host, p.pos, air_state);
                 }
             }
-            detonate(level, host, p);
+            detonate_def(level, host, &TNTS[p.index], p);
         }
     }
 }
