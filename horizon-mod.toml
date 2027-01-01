@@ -1,7 +1,7 @@
 id = "luckytnt"
 name = "Lucky TNT & Dynamite"
-version = "0.3.0"
-description = "200 unique TNTs + 20 throwable dynamites + remote detonator across two creative tabs for Horizon 26.4.1. Mechanics inspired by MIT-licensed WeirdTNT and MoreTNT."
+version = "0.4.0"
+description = "200 unique TNTs + 13 open-source throwable dynamites & bombs (MIT/CC0) + remote detonator for Horizon 26.4.1."
 authors = ["AndryGamerTV"]
 api = "0.2"
 side = "both"
