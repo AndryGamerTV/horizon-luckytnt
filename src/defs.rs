@@ -27,7 +27,7 @@ impl Category {
 pub enum Behavior {
     Blast, MultiRing, Cluster, Bounce, FluidSphere, ReplaceSphere,
     Tunnel, Shaft, Quarry, Structure, Meteor, LightningStorm,
-    MobSwarm, Vortex, FireworkShow, LuckyRandom,
+    MobSwarm, Vortex, Repulsor, BlinkTeleport, Randomise, FireworkShow, LuckyRandom,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -59,7 +59,7 @@ pub const TNTS: &[TntDef] = &[
     TntDef { id: "ultra_tnt", category: Category::Power, behavior: Behavior::MultiRing, fuse: 105, p1: 17, p2: 2, fire: true, particle: 1, block_a: "minecraft:air", block_b: "" },
     TntDef { id: "titanic_tnt", category: Category::Power, behavior: Behavior::MultiRing, fuse: 120, p1: 22, p2: 3, fire: true, particle: 2, block_a: "minecraft:air", block_b: "" },
     TntDef { id: "doomsday_tnt", category: Category::Power, behavior: Behavior::MultiRing, fuse: 130, p1: 24, p2: 3, fire: true, particle: 4, block_a: "minecraft:air", block_b: "" },
-    TntDef { id: "shockwave_tnt", category: Category::Power, behavior: Behavior::MultiRing, fuse: 60, p1: 8, p2: 2, fire: false, particle: 0, block_a: "minecraft:air", block_b: "" },
+    TntDef { id: "shockwave_tnt", category: Category::Power, behavior: Behavior::Repulsor, fuse: 60, p1: 8, p2: 2, fire: false, particle: 0, block_a: "minecraft:air", block_b: "" },
     TntDef { id: "implosion_tnt", category: Category::Power, behavior: Behavior::Vortex, fuse: 65, p1: 10, p2: 7, fire: false, particle: 6, block_a: "minecraft:air", block_b: "" },
     TntDef { id: "quake_tnt", category: Category::Power, behavior: Behavior::Quarry, fuse: 70, p1: 9, p2: 6, fire: false, particle: 0, block_a: "minecraft:air", block_b: "" },
     TntDef { id: "fault_line_tnt", category: Category::Power, behavior: Behavior::Tunnel, fuse: 60, p1: 36, p2: 2, fire: false, particle: 0, block_a: "minecraft:air", block_b: "" },
@@ -217,7 +217,7 @@ pub const TNTS: &[TntDef] = &[
     TntDef { id: "solar_flare_tnt", category: Category::Weather, behavior: Behavior::MultiRing, fuse: 90, p1: 14, p2: 2, fire: true, particle: 1, block_a: "minecraft:air", block_b: "" },
     TntDef { id: "aurora_tnt", category: Category::Weather, behavior: Behavior::FireworkShow, fuse: 55, p1: 18, p2: 3, fire: false, particle: 7, block_a: "", block_b: "" },
     TntDef { id: "tornado_tnt", category: Category::Weather, behavior: Behavior::Vortex, fuse: 75, p1: 12, p2: 8, fire: false, particle: 0, block_a: "minecraft:air", block_b: "" },
-    TntDef { id: "wind_tnt", category: Category::Weather, behavior: Behavior::Vortex, fuse: 55, p1: 8, p2: 6, fire: false, particle: 7, block_a: "minecraft:air", block_b: "" },
+    TntDef { id: "wind_tnt", category: Category::Weather, behavior: Behavior::Repulsor, fuse: 55, p1: 8, p2: 6, fire: false, particle: 7, block_a: "minecraft:air", block_b: "" },
     TntDef { id: "sandstorm_tnt", category: Category::Weather, behavior: Behavior::ReplaceSphere, fuse: 65, p1: 11, p2: 1, fire: false, particle: 0, block_a: "minecraft:sand", block_b: "minecraft:sandstone" },
     TntDef { id: "ash_storm_tnt", category: Category::Weather, behavior: Behavior::ReplaceSphere, fuse: 65, p1: 11, p2: 1, fire: false, particle: 0, block_a: "minecraft:gray_concrete_powder", block_b: "minecraft:basalt" },
     TntDef { id: "cloud_tnt", category: Category::Weather, behavior: Behavior::ReplaceSphere, fuse: 50, p1: 8, p2: 3, fire: false, particle: 3, block_a: "minecraft:white_wool", block_b: "minecraft:snow_block" },
@@ -238,11 +238,41 @@ pub const TNTS: &[TntDef] = &[
     TntDef { id: "bedrock_box_tnt", category: Category::Chaos, behavior: Behavior::Structure, fuse: 50, p1: 4, p2: 1, fire: false, particle: 6, block_a: "minecraft:obsidian", block_b: "minecraft:glowstone" },
     TntDef { id: "cobweb_tnt", category: Category::Chaos, behavior: Behavior::ReplaceSphere, fuse: 45, p1: 7, p2: 3, fire: false, particle: 0, block_a: "minecraft:cobweb", block_b: "minecraft:air" },
     TntDef { id: "wool_party_tnt", category: Category::Chaos, behavior: Behavior::ReplaceSphere, fuse: 45, p1: 7, p2: 3, fire: false, particle: 7, block_a: "minecraft:magenta_wool", block_b: "minecraft:cyan_wool" },
-    TntDef { id: "terracotta_tnt", category: Category::Chaos, behavior: Behavior::ReplaceSphere, fuse: 50, p1: 8, p2: 3, fire: false, particle: 0, block_a: "minecraft:yellow_terracotta", block_b: "minecraft:red_terracotta" },
+    TntDef { id: "terracotta_tnt", category: Category::Chaos, behavior: Behavior::Randomise, fuse: 50, p1: 8, p2: 3, fire: false, particle: 0, block_a: "minecraft:yellow_terracotta", block_b: "minecraft:red_terracotta" },
     TntDef { id: "concrete_tnt", category: Category::Chaos, behavior: Behavior::ReplaceSphere, fuse: 50, p1: 8, p2: 3, fire: false, particle: 0, block_a: "minecraft:lime_concrete", block_b: "minecraft:blue_concrete" },
     TntDef { id: "bookshelf_tnt", category: Category::Chaos, behavior: Behavior::Structure, fuse: 50, p1: 5, p2: 1, fire: false, particle: 7, block_a: "minecraft:bookshelf", block_b: "minecraft:oak_planks" },
     TntDef { id: "music_tnt", category: Category::Chaos, behavior: Behavior::ReplaceSphere, fuse: 50, p1: 6, p2: 3, fire: false, particle: 7, block_a: "minecraft:note_block", block_b: "minecraft:jukebox" },
     TntDef { id: "redstone_tnt", category: Category::Chaos, behavior: Behavior::ReplaceSphere, fuse: 50, p1: 7, p2: 3, fire: false, particle: 1, block_a: "minecraft:redstone_block", block_b: "minecraft:redstone_lamp" },
-    TntDef { id: "ender_party_tnt", category: Category::Chaos, behavior: Behavior::FireworkShow, fuse: 50, p1: 18, p2: 6, fire: false, particle: 6, block_a: "", block_b: "" },
+    TntDef { id: "ender_party_tnt", category: Category::Chaos, behavior: Behavior::BlinkTeleport, fuse: 50, p1: 18, p2: 6, fire: false, particle: 6, block_a: "", block_b: "" },
     TntDef { id: "lucky_random_tnt", category: Category::Chaos, behavior: Behavior::LuckyRandom, fuse: 55, p1: 0, p2: 0, fire: false, particle: 7, block_a: "", block_b: "" },
+];
+
+// === DYNAMITES ===
+#[derive(Clone, Copy, Debug)]
+pub struct DynamiteDef {
+    pub id: &'static str,
+    pub tnt_index: usize,
+}
+
+pub const DYNAMITES: &[DynamiteDef] = &[
+    DynamiteDef { id: "dynamite", tnt_index: 0 },
+    DynamiteDef { id: "dynamite_x5", tnt_index: 2 },
+    DynamiteDef { id: "dynamite_x20", tnt_index: 4 },
+    DynamiteDef { id: "cluster_dynamite", tnt_index: 40 },
+    DynamiteDef { id: "nuclear_dynamite", tnt_index: 20 },
+    DynamiteDef { id: "lava_dynamite", tnt_index: 60 },
+    DynamiteDef { id: "ice_dynamite", tnt_index: 71 },
+    DynamiteDef { id: "water_dynamite", tnt_index: 67 },
+    DynamiteDef { id: "tunnel_dynamite", tnt_index: 120 },
+    DynamiteDef { id: "meteor_dynamite", tnt_index: 164 },
+    DynamiteDef { id: "lightning_dynamite", tnt_index: 160 },
+    DynamiteDef { id: "bouncy_dynamite", tnt_index: 50 },
+    DynamiteDef { id: "attractor_dynamite", tnt_index: 32 },
+    DynamiteDef { id: "repulsor_dynamite", tnt_index: 14 },
+    DynamiteDef { id: "blink_dynamite", tnt_index: 198 },
+    DynamiteDef { id: "randomise_dynamite", tnt_index: 193 },
+    DynamiteDef { id: "obsidian_dynamite", tnt_index: 130 },
+    DynamiteDef { id: "firework_dynamite", tnt_index: 178 },
+    DynamiteDef { id: "creeper_dynamite", tnt_index: 152 },
+    DynamiteDef { id: "lucky_dynamite", tnt_index: 199 },
 ];

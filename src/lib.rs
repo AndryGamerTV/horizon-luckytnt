@@ -1,29 +1,31 @@
-//! Lucky TNT (Horizon) v0.2.0 — 200 unique clean-room TNTs in a dedicated creative tab.
+//! Lucky TNT (Horizon) v0.3.0 — 200 unique TNTs + 20 throwable dynamites + remote detonator.
 //!
-//! Features:
-//! - 200 unique TNT blocks across 10 themed categories (`src/defs.rs`)
-//! - Dedicated `Lucky TNT` creative tab (`data/luckytnt/horizon/creative_tab/lucky_tnt.json`)
-//! - Triggers: flint & steel, fire charge, redstone signal, chain explosions
-//! - Fuse warning sound & particles on server tick
-//! - `/ltnt list`, `/ltnt give <id>`, `/ltnt pack <category>`, `/ltnt random`
+//! Includes physics-driven mechanics inspired by MIT-licensed:
+//! - WeirdTNT (https://github.com/mackeyScott/WeirdTNT): Attractor, Repulsor, Blink, Randomise, Chunk, Restore
+//! - MoreTNT (https://github.com/Mingli29M/more-tnt): Throwable Dynamites
+//!
+//! Clean-room Rust implementation for Horizon 26.4.1 (`api = "0.2"`).
 
 mod defs;
 
-use defs::{Behavior, Category, TntDef, TNTS};
+use defs::{Behavior, Category, TntDef, DYNAMITES, TNTS};
 use mod_api::item::item_stack::ItemStack;
 use mod_api::{
-    BlockClick, BlockPart, BlockState, BlockUpdateFlags, Command, ExplosionInteraction,
-    ExplosionSettings, Flow, Hooks, HostSide, InteractionResult, ItemKey, LevelDimension,
-    LevelRef, LevelTickPostEvent, LevelTicksHost, NeighborChangedEvent, OnBlockExplodedEvent,
-    ParticleKey, ParticleOptions, PlayerCommandEvent, RegisterCommandsEvent, Registrar,
-    RegistrationContext, ServerHost, SoundSource, SpawnReason, Text, UseItemOnEvent,
+    BlockClick, BlockPart, BlockState, BlockUpdateFlags, ClipBlock, ClipFluid, Command,
+    ExplosionInteraction, ExplosionSettings, Flow, Hooks, HostSide, InteractionResult, ItemKey,
+    ItemPart, LevelDimension, LevelRef, LevelTickPostEvent, LevelTicksHost, NeighborChangedEvent,
+    OnBlockExplodedEvent, ParticleKey, ParticleOptions, PlayerCommandEvent, RegisterCommandsEvent,
+    Registrar, RegistrationContext, ServerHost, SoundSource, SpawnReason, Text, UseItemEvent,
+    UseItemOnEvent,
 };
 use std::sync::{Arc, Mutex, OnceLock};
 
 const MOD_ID: &str = "luckytnt";
 
 struct RegisteredKeys {
-    items: Vec<ItemKey>,
+    tnt_items: Vec<ItemKey>,
+    dyn_items: Vec<ItemKey>,
+    detonator_item: ItemKey,
     smoke: ParticleKey,
     flame: ParticleKey,
     explosion: ParticleKey,
@@ -47,10 +49,26 @@ struct PrimedTnt {
     virtual_burst: bool,
 }
 
+#[derive(Clone, Debug)]
+struct ThrownDynamite {
+    dim: String,
+    pos: [f64; 3],
+    vel: [f64; 3],
+    tnt_index: usize,
+    age: i32,
+}
+
+struct Snapshot {
+    dim: String,
+    blocks: Vec<([i32; 3], BlockState)>,
+}
+
 #[derive(Default)]
 struct ModState {
     pending_prime: Vec<PrimedTnt>,
     active: Vec<PrimedTnt>,
+    thrown: Vec<ThrownDynamite>,
+    last_snapshot: Option<Snapshot>,
     rng: u64,
 }
 
@@ -96,6 +114,8 @@ fn state() -> &'static Mutex<ModState> {
         Mutex::new(ModState {
             pending_prime: Vec::new(),
             active: Vec::new(),
+            thrown: Vec::new(),
+            last_snapshot: None,
             rng: 0x517C_C1B7_2722_0A95,
         })
     })
@@ -151,13 +171,42 @@ fn block_state(host: &dyn mod_api::Host, id: &str) -> Option<BlockState> {
     host.block_state_default(key)
 }
 
-fn set_block(level: LevelRef, host: &mut dyn ServerHost, pos: [i32; 3], state: BlockState) {
+fn set_block_raw(level: LevelRef, host: &mut dyn ServerHost, pos: [i32; 3], state: BlockState) {
     let _ = level.set_block(
         host,
         pos,
         state,
         BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS,
     );
+}
+
+fn set_block_saved(
+    level: LevelRef,
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    state: BlockState,
+    buf: &mut Vec<([i32; 3], BlockState)>,
+) {
+    if buf.len() < 4096 {
+        if let Some(old) = level.block_state(host, pos) {
+            if old != state {
+                buf.push((pos, old));
+            }
+        }
+    }
+    set_block_raw(level, host, pos, state);
+}
+
+fn save_snapshot(dim: &str, blocks: Vec<([i32; 3], BlockState)>) {
+    if blocks.is_empty() {
+        return;
+    }
+    if let Ok(mut st) = state().lock() {
+        st.last_snapshot = Some(Snapshot {
+            dim: dim.to_owned(),
+            blocks,
+        });
+    }
 }
 
 fn is_bedrock(level: LevelRef, host: &dyn mod_api::Host, pos: [i32; 3]) -> bool {
@@ -217,6 +266,53 @@ fn particle_by_tag(tag: u8) -> Option<ParticleKey> {
     })
 }
 
+/// Pull (strength < 0) or push (strength > 0) all nearby entities toward/away from `center`.
+fn push_entities(
+    level: LevelRef,
+    host: &mut dyn ServerHost,
+    center: [f64; 3],
+    radius: f64,
+    strength: f64,
+) {
+    let min = [center[0] - radius, center[1] - radius, center[2] - radius];
+    let max = [center[0] + radius, center[1] + radius, center[2] + radius];
+    let Some(entities) = level.entities_in(host, min, max) else {
+        return;
+    };
+    for ent in entities {
+        let Some(pos) = ent.position(host) else {
+            continue;
+        };
+        let dx = pos[0] - center[0];
+        let dy = pos[1] - center[1];
+        let dz = pos[2] - center[2];
+        let dist = (dx * dx + dy * dy + dz * dz).sqrt().max(0.4);
+        if dist > radius {
+            continue;
+        }
+        let scale = strength * (1.0 - dist / radius).max(0.15) / dist;
+        let lift = if strength > 0.0 { 0.45 } else { 0.05 };
+        let _ = ent.push(host, [dx * scale, dy * scale + lift, dz * scale]);
+    }
+}
+
+/// Teleport nearby entities randomly within `radius` (WeirdTNT BlinkTNT concept).
+fn blink_entities(level: LevelRef, host: &mut dyn ServerHost, center: [f64; 3], radius: f64) {
+    let min = [center[0] - radius, center[1] - radius, center[2] - radius];
+    let max = [center[0] + radius, center[1] + radius, center[2] + radius];
+    let Some(entities) = level.entities_in(host, min, max) else {
+        return;
+    };
+    for ent in entities {
+        let ox = ((next_rand_u32() % 24) as f64) - 12.0;
+        let oz = ((next_rand_u32() % 24) as f64) - 12.0;
+        let tx = center[0] + ox;
+        let ty = center[1] + 2.5;
+        let tz = center[2] + oz;
+        let _ = ent.teleport_to(host, [tx, ty, tz], None);
+    }
+}
+
 fn detonate_def(level: LevelRef, host: &mut dyn ServerHost, def: &TntDef, tnt: &PrimedTnt) {
     let cx = tnt.pos[0] as f64 + 0.5;
     let cy = tnt.pos[1] as f64 + 0.5;
@@ -225,10 +321,12 @@ fn detonate_def(level: LevelRef, host: &mut dyn ServerHost, def: &TntDef, tnt: &
     let p1 = def.p1;
     let p2 = def.p2;
     let fire = def.fire;
+    let mut snap = Vec::new();
 
     match def.behavior {
         Behavior::Blast => {
             safe_explode(level, host, center, p1 as f32, fire);
+            push_entities(level, host, center, (p1 as f64) * 1.4, 1.4);
             if p2 > 0 {
                 let n = p2.clamp(2, 8) as usize;
                 let off = (p1 as f64 * 0.45).max(2.5);
@@ -246,6 +344,7 @@ fn detonate_def(level: LevelRef, host: &mut dyn ServerHost, def: &TntDef, tnt: &
         }
         Behavior::MultiRing => {
             safe_explode(level, host, center, p1 as f32, fire);
+            push_entities(level, host, center, 22.0, 2.2);
             let rings = p2.clamp(1, 3) as i32;
             for ring in 1..=rings {
                 let dist = ring as f64 * 7.5;
@@ -350,14 +449,14 @@ fn detonate_def(level: LevelRef, host: &mut dyn ServerHost, def: &TntDef, tnt: &
                             for dy in -depth..=0 {
                                 let p = [px, tnt.pos[1] + dy, pz];
                                 if !is_bedrock(level, host, p) {
-                                    set_block(level, host, p, st);
+                                    set_block_saved(level, host, p, st, &mut snap);
                                 }
                             }
                         }
                     } else if let Some(st) = rim {
                         let p = [px, tnt.pos[1] - 1, pz];
                         if !is_bedrock(level, host, p) {
-                            set_block(level, host, p, st);
+                            set_block_saved(level, host, p, st, &mut snap);
                         }
                     }
                 }
@@ -367,7 +466,7 @@ fn detonate_def(level: LevelRef, host: &mut dyn ServerHost, def: &TntDef, tnt: &
             let a = block_state(host, def.block_a);
             let b = block_state(host, def.block_b);
             let r = p1.clamp(3, 12) as i32;
-            let mode = p2; // 0 = solid replace, 1 = surface/top replace, 2 = clear non-bedrock, 3 = checkerboard
+            let mode = p2;
             for dx in -r..=r {
                 for dy in -r..=r {
                     for dz in -r..=r {
@@ -384,29 +483,28 @@ fn detonate_def(level: LevelRef, host: &mut dyn ServerHost, def: &TntDef, tnt: &
                                 if !is_air(level, host, p) {
                                     let st = if (dx + dy + dz).abs() % 3 == 0 { b.or(a) } else { a };
                                     if let Some(st) = st {
-                                        set_block(level, host, p, st);
+                                        set_block_saved(level, host, p, st, &mut snap);
                                     }
                                 }
                             }
                             1 => {
-                                // Only paint surface blocks (non-air with air above)
                                 let above = [p[0], p[1] + 1, p[2]];
                                 if !is_air(level, host, p) && is_air(level, host, above) {
                                     let pick = if (next_rand_u32() % 4) == 0 { b.or(a) } else { a };
                                     if let Some(st) = pick {
-                                        set_block(level, host, p, st);
+                                        set_block_saved(level, host, p, st, &mut snap);
                                     }
                                 }
                             }
                             2 | 4 => {
                                 if let Some(st) = a {
-                                    set_block(level, host, p, st);
+                                    set_block_saved(level, host, p, st, &mut snap);
                                 }
                             }
                             _ => {
                                 let st = if (dx + dy + dz) % 2 == 0 { a } else { b.or(a) };
                                 if let Some(st) = st {
-                                    set_block(level, host, p, st);
+                                    set_block_saved(level, host, p, st, &mut snap);
                                 }
                             }
                         }
@@ -440,18 +538,12 @@ fn detonate_def(level: LevelRef, host: &mut dyn ServerHost, def: &TntDef, tnt: &
                                 tnt.pos[2] + fz * step + rz * side,
                             ];
                             if !is_bedrock(level, host, p) {
-                                set_block(level, host, p, air);
-                            }
-                            if def.block_a != "minecraft:air" && step == 0 && dy == -1 {
-                                if let Some(st) = block_state(host, def.block_a) {
-                                    set_block(level, host, p, st);
-                                }
+                                set_block_saved(level, host, p, air, &mut snap);
                             }
                         }
                     }
                 }
                 if fire {
-                    // Cross tunnel
                     for step in -(len / 2)..=(len / 2) {
                         for side in -1..=1_i32 {
                             for dy in -1..=2_i32 {
@@ -461,7 +553,7 @@ fn detonate_def(level: LevelRef, host: &mut dyn ServerHost, def: &TntDef, tnt: &
                                     tnt.pos[2] + rz * step + fz * side,
                                 ];
                                 if !is_bedrock(level, host, p) {
-                                    set_block(level, host, p, air);
+                                    set_block_saved(level, host, p, air, &mut snap);
                                 }
                             }
                         }
@@ -484,7 +576,7 @@ fn detonate_def(level: LevelRef, host: &mut dyn ServerHost, def: &TntDef, tnt: &
                             if dx * dx + dz * dz <= r * r {
                                 let p = [tnt.pos[0] + dx, y, tnt.pos[2] + dz];
                                 if !is_bedrock(level, host, p) {
-                                    set_block(level, host, p, air);
+                                    set_block_saved(level, host, p, air, &mut snap);
                                 }
                             }
                         }
@@ -502,7 +594,7 @@ fn detonate_def(level: LevelRef, host: &mut dyn ServerHost, def: &TntDef, tnt: &
                         for dy in -h..=h {
                             let p = [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz];
                             if !is_bedrock(level, host, p) {
-                                set_block(level, host, p, air);
+                                set_block_saved(level, host, p, air, &mut snap);
                             }
                         }
                     }
@@ -515,55 +607,60 @@ fn detonate_def(level: LevelRef, host: &mut dyn ServerHost, def: &TntDef, tnt: &
             let b = block_state(host, def.block_b).or(a);
             let air = block_state(host, "minecraft:air");
             let r = p1.clamp(3, 10) as i32;
-            let kind = p2;
-            match kind {
+            match p2 {
                 0 => {
-                    // Solid cube
                     if let Some(st) = a {
                         for dx in -r..=r {
                             for dy in 0..=(r * 2) {
                                 for dz in -r..=r {
-                                    set_block(level, host, [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz], st);
+                                    set_block_saved(
+                                        level,
+                                        host,
+                                        [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz],
+                                        st,
+                                        &mut snap,
+                                    );
                                 }
                             }
                         }
                     }
                 }
                 1 => {
-                    // Hollow cube / bunker / house
                     for dx in -r..=r {
                         for dy in 0..=(r * 2) {
                             for dz in -r..=r {
                                 let shell = dx.abs() == r || dz.abs() == r || dy == 0 || dy == r * 2;
                                 let p = [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz];
                                 if shell {
-                                    let st = if dy == 0 || dy == r * 2 { b } else { a };
-                                    if let Some(st) = st {
-                                        set_block(level, host, p, st);
+                                    if let Some(st) = if dy == 0 || dy == r * 2 { b } else { a } {
+                                        set_block_saved(level, host, p, st, &mut snap);
                                     }
                                 } else if let Some(st) = air {
-                                    set_block(level, host, p, st);
+                                    set_block_saved(level, host, p, st, &mut snap);
                                 }
                             }
                         }
                     }
                 }
                 2 => {
-                    // Pyramid
                     for dy in 0..=r {
                         let hw = r - dy;
-                        let st = if dy == r { b } else { a };
-                        if let Some(st) = st {
+                        if let Some(st) = if dy == r { b } else { a } {
                             for dx in -hw..=hw {
                                 for dz in -hw..=hw {
-                                    set_block(level, host, [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz], st);
+                                    set_block_saved(
+                                        level,
+                                        host,
+                                        [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz],
+                                        st,
+                                        &mut snap,
+                                    );
                                 }
                             }
                         }
                     }
                 }
                 3 => {
-                    // Hollow dome / sphere
                     for dx in -r..=r {
                         for dy in 0..=r {
                             for dz in -r..=r {
@@ -571,11 +668,11 @@ fn detonate_def(level: LevelRef, host: &mut dyn ServerHost, def: &TntDef, tnt: &
                                 let p = [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz];
                                 if d2 <= r * r && d2 >= (r - 1) * (r - 1) {
                                     if let Some(st) = a {
-                                        set_block(level, host, p, st);
+                                        set_block_saved(level, host, p, st, &mut snap);
                                     }
                                 } else if d2 < (r - 1) * (r - 1) {
                                     if let Some(st) = air {
-                                        set_block(level, host, p, st);
+                                        set_block_saved(level, host, p, st, &mut snap);
                                     }
                                 }
                             }
@@ -583,17 +680,19 @@ fn detonate_def(level: LevelRef, host: &mut dyn ServerHost, def: &TntDef, tnt: &
                     }
                 }
                 4 => {
-                    // Tower / pillar
                     let h = (r * 3).min(24);
                     for dy in 0..h {
                         for dx in -2..=2_i32 {
                             for dz in -2..=2_i32 {
-                                let rim = dx.abs() == 2 || dz.abs() == 2;
-                                let p = [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz];
-                                if rim || dy == 0 || dy == h - 1 {
-                                    let st = if dy % 4 == 0 { b } else { a };
-                                    if let Some(st) = st {
-                                        set_block(level, host, p, st);
+                                if dx.abs() == 2 || dz.abs() == 2 || dy == 0 || dy == h - 1 {
+                                    if let Some(st) = if dy % 4 == 0 { b } else { a } {
+                                        set_block_saved(
+                                            level,
+                                            host,
+                                            [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz],
+                                            st,
+                                            &mut snap,
+                                        );
                                     }
                                 }
                             }
@@ -601,30 +700,30 @@ fn detonate_def(level: LevelRef, host: &mut dyn ServerHost, def: &TntDef, tnt: &
                     }
                 }
                 5 => {
-                    // Bridge / platform / road
                     let [fx, fz] = if tnt.dir == [0, 0] { [1, 0] } else { tnt.dir };
                     let [rx, rz] = [-fz, fx];
                     let len = (r * 3).min(28);
                     for s in 0..len {
                         for w in -2..=2_i32 {
-                            let p = [tnt.pos[0] + fx * s + rx * w, tnt.pos[1] - 1, tnt.pos[2] + fz * s + rz * w];
-                            let st = if w.abs() == 2 { b } else { a };
-                            if let Some(st) = st {
-                                set_block(level, host, p, st);
+                            let p = [
+                                tnt.pos[0] + fx * s + rx * w,
+                                tnt.pos[1] - 1,
+                                tnt.pos[2] + fz * s + rz * w,
+                            ];
+                            if let Some(st) = if w.abs() == 2 { b } else { a } {
+                                set_block_saved(level, host, p, st, &mut snap);
                             }
                         }
                     }
                 }
                 _ => {
-                    // Wall
                     let [fx, fz] = if tnt.dir == [0, 0] { [1, 0] } else { tnt.dir };
                     let [rx, rz] = [-fz, fx];
                     for w in -r..=r {
                         for dy in 0..6_i32 {
                             let p = [tnt.pos[0] + rx * w, tnt.pos[1] + dy, tnt.pos[2] + rz * w];
-                            let st = if dy == 5 && w % 2 == 0 { b } else { a };
-                            if let Some(st) = st {
-                                set_block(level, host, p, st);
+                            if let Some(st) = if dy == 5 && w % 2 == 0 { b } else { a } {
+                                set_block_saved(level, host, p, st, &mut snap);
                             }
                         }
                     }
@@ -652,7 +751,15 @@ fn detonate_def(level: LevelRef, host: &mut dyn ServerHost, def: &TntDef, tnt: &
                 if let Some(pk) = particle_by_tag(def.particle) {
                     for s in 0..16 {
                         let f = s as f64;
-                        send_particle(level, host, pk, [mx - f * 0.6, cy + f * 1.3, mz - f * 0.4], [1.2, 1.2, 1.2], 0.05, 14);
+                        send_particle(
+                            level,
+                            host,
+                            pk,
+                            [mx - f * 0.6, cy + f * 1.3, mz - f * 0.4],
+                            [1.2, 1.2, 1.2],
+                            0.05,
+                            14,
+                        );
                     }
                 }
                 let bx = mx.floor() as i32;
@@ -662,9 +769,14 @@ fn detonate_def(level: LevelRef, host: &mut dyn ServerHost, def: &TntDef, tnt: &
                         for dz in -2..=2_i32 {
                             let d2 = dx * dx + dy * dy + dz * dz;
                             if d2 <= 5 {
-                                let st = if d2 <= 2 { core } else { crust };
-                                if let Some(st) = st {
-                                    set_block(level, host, [bx + dx, tnt.pos[1] - 1 + dy, bz + dz], st);
+                                if let Some(st) = if d2 <= 2 { core } else { crust } {
+                                    set_block_saved(
+                                        level,
+                                        host,
+                                        [bx + dx, tnt.pos[1] - 1 + dy, bz + dz],
+                                        st,
+                                        &mut snap,
+                                    );
                                 }
                             }
                         }
@@ -708,6 +820,8 @@ fn detonate_def(level: LevelRef, host: &mut dyn ServerHost, def: &TntDef, tnt: &
             }
         }
         Behavior::Vortex => {
+            // Pull entities inward strongly, then clear sphere + burst!
+            push_entities(level, host, center, 20.0, -2.5);
             safe_explode(level, host, center, p1.clamp(6, 18) as f32, fire);
             if let Some(air) = block_state(host, "minecraft:air") {
                 let r = p2.clamp(4, 10) as i32;
@@ -717,7 +831,7 @@ fn detonate_def(level: LevelRef, host: &mut dyn ServerHost, def: &TntDef, tnt: &
                             if dx * dx + dy * dy + dz * dz <= r * r {
                                 let p = [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz];
                                 if !is_bedrock(level, host, p) {
-                                    set_block(level, host, p, air);
+                                    set_block_saved(level, host, p, air, &mut snap);
                                 }
                             }
                         }
@@ -741,6 +855,66 @@ fn detonate_def(level: LevelRef, host: &mut dyn ServerHost, def: &TntDef, tnt: &
                     }
                 }
             }
+        }
+        Behavior::Repulsor => {
+            push_entities(level, host, center, 22.0, 3.2);
+            safe_explode(level, host, center, p1.clamp(4, 14) as f32, fire);
+            if let Some(pk) = particle_by_tag(def.particle) {
+                send_particle(level, host, pk, center, [6.0, 3.0, 6.0], 0.25, 80);
+            }
+        }
+        Behavior::BlinkTeleport => {
+            blink_entities(level, host, center, p1.clamp(8, 20) as f64);
+            if let Some(pk) = particle_by_tag(6) {
+                send_particle(level, host, pk, center, [5.0, 3.0, 5.0], 0.2, 100);
+            }
+            let _ = level.play_sound(
+                host,
+                "minecraft:entity.enderman.teleport",
+                center,
+                SoundSource::Blocks,
+                3.0,
+                1.0,
+            );
+        }
+        Behavior::Randomise => {
+            let r = p1.clamp(4, 8) as i32;
+            let mut positions = Vec::new();
+            let mut states = Vec::new();
+            for dx in -r..=r {
+                for dy in -r..=r {
+                    for dz in -r..=r {
+                        if dx * dx + dy * dy + dz * dz <= r * r {
+                            let p = [tnt.pos[0] + dx, tnt.pos[1] + dy, tnt.pos[2] + dz];
+                            if let Some(st) = level.block_state(host, p) {
+                                let bid = st.block().id(host);
+                                if bid != "minecraft:bedrock" && bid != "minecraft:air" {
+                                    positions.push(p);
+                                    states.push(st);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !states.is_empty() {
+                // Fisher-Yates shuffle
+                for i in (1..states.len()).rev() {
+                    let j = (next_rand_u32() as usize) % (i + 1);
+                    states.swap(i, j);
+                }
+                for (p, st) in positions.into_iter().zip(states.into_iter()) {
+                    set_block_saved(level, host, p, st, &mut snap);
+                }
+            }
+            let _ = level.play_sound(
+                host,
+                "minecraft:entity.enderman.teleport",
+                center,
+                SoundSource::Blocks,
+                2.5,
+                0.7,
+            );
         }
         Behavior::FireworkShow => {
             let count = p1.clamp(4, 18) as usize;
@@ -772,10 +946,11 @@ fn detonate_def(level: LevelRef, host: &mut dyn ServerHost, def: &TntDef, tnt: &
         }
         Behavior::LuckyRandom => {
             let pick = (next_rand_u32() as usize) % (TNTS.len() - 1);
-            let chosen = &TNTS[pick];
-            detonate_def(level, host, chosen, tnt);
+            detonate_def(level, host, &TNTS[pick], tnt);
         }
     }
+
+    save_snapshot(&tnt.dim, snap);
 }
 
 struct LuckyTntPart {
@@ -831,22 +1006,135 @@ impl BlockPart for LuckyTntPart {
     }
 }
 
+struct DynamitePart {
+    tnt_index: usize,
+}
+
+#[mod_api::horizon_part]
+impl ItemPart for DynamitePart {
+    fn use_item(&self, side: HostSide, event: &mut UseItemEvent<'_>) -> Option<InteractionResult> {
+        let HostSide::Server(host) = side else {
+            return Some(InteractionResult::Success);
+        };
+        let Some(player) = host.player(event.player) else {
+            return None;
+        };
+        let ent = player.entity();
+        let Some(eye) = ent.eye_position(host) else {
+            return None;
+        };
+        let Some(rot) = ent.rotation(host) else {
+            return None;
+        };
+        let dim = player
+            .dimension(host)
+            .map(|id| id.to_string())
+            .unwrap_or_else(|| "minecraft:overworld".to_owned());
+
+        let yaw = rot[0].to_radians() as f64;
+        let pitch = rot[1].to_radians() as f64;
+        let cp = pitch.cos();
+        let dir = [-yaw.sin() * cp, -pitch.sin(), yaw.cos() * cp];
+        let speed = 1.35;
+        let start = [eye[0] + dir[0] * 0.9, eye[1] + dir[1] * 0.9, eye[2] + dir[2] * 0.9];
+        let vel = [dir[0] * speed, dir[1] * speed + 0.12, dir[2] * speed];
+
+        if let Some(level) = host.level(&dim) {
+            let _ = level.play_sound(
+                host,
+                "minecraft:entity.snowball.throw",
+                start,
+                SoundSource::Players,
+                1.0,
+                0.7,
+            );
+        }
+        if let Ok(mut st) = state().lock() {
+            st.thrown.push(ThrownDynamite {
+                dim,
+                pos: start,
+                vel,
+                tnt_index: self.tnt_index,
+                age: 0,
+            });
+        }
+        Some(InteractionResult::SuccessServer)
+    }
+}
+
+struct DetonatorPart;
+
+#[mod_api::horizon_part]
+impl ItemPart for DetonatorPart {
+    fn use_item(&self, side: HostSide, event: &mut UseItemEvent<'_>) -> Option<InteractionResult> {
+        let HostSide::Server(host) = side else {
+            return Some(InteractionResult::Success);
+        };
+        let dim = host
+            .player(event.player)
+            .and_then(|p| p.dimension(host))
+            .map(|id| id.to_string())
+            .unwrap_or_else(|| "minecraft:overworld".to_owned());
+        let mut count = 0;
+        if let Ok(mut st) = state().lock() {
+            for p in &mut st.active {
+                if p.dim == dim && p.fuse > 1 {
+                    p.fuse = 1;
+                    count += 1;
+                }
+            }
+        }
+        if count > 0 {
+            if let Some(level) = host.level(&dim) {
+                if let Some(pos) = host
+                    .player(event.player)
+                    .and_then(|p| p.entity().position(host))
+                {
+                    let _ = level.play_sound(
+                        host,
+                        "minecraft:block.lever.click",
+                        pos,
+                        SoundSource::Players,
+                        1.5,
+                        1.6,
+                    );
+                }
+            }
+        }
+        Some(InteractionResult::SuccessServer)
+    }
+}
+
 #[derive(Default)]
 struct LuckyTntMod;
 
 #[mod_api::horizon_mod]
 impl Hooks for LuckyTntMod {
     fn register(&self, reg: &mut dyn Registrar, _cx: &RegistrationContext) {
-        let mut items = Vec::with_capacity(TNTS.len());
+        let mut tnt_items = Vec::with_capacity(TNTS.len());
         for (index, def) in TNTS.iter().enumerate() {
             let id = format!("{MOD_ID}:{}", def.id);
             let block_key = reg.block_key(&id);
             let item_key = reg.item_key(&id);
             reg.attach_block_part(block_key, MOD_ID, Arc::new(LuckyTntPart { index }));
-            items.push(item_key);
+            tnt_items.push(item_key);
         }
+
+        let mut dyn_items = Vec::with_capacity(DYNAMITES.len());
+        for ddef in DYNAMITES.iter() {
+            let id = format!("{MOD_ID}:{}", ddef.id);
+            let item_key = reg.item_key(&id);
+            reg.item_part(item_key, DynamitePart { tnt_index: ddef.tnt_index });
+            dyn_items.push(item_key);
+        }
+
+        let detonator_item = reg.item_key("luckytnt:detonator");
+        reg.item_part(detonator_item, DetonatorPart);
+
         let _ = KEYS.set(RegisteredKeys {
-            items,
+            tnt_items,
+            dyn_items,
+            detonator_item,
             smoke: reg.particle_key("minecraft:smoke"),
             flame: reg.particle_key("minecraft:flame"),
             explosion: reg.particle_key("minecraft:explosion"),
@@ -861,9 +1149,10 @@ impl Hooks for LuckyTntMod {
     fn register_commands(&self, _host: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
         event.commands.push(Command::new("ltnt"));
         event.commands.push(Command::new("ltnt list"));
-        event.commands.push(Command::new("ltnt give <tnt:word>"));
+        event.commands.push(Command::new("ltnt give <id:word>"));
         event.commands.push(Command::new("ltnt pack <category:word>"));
         event.commands.push(Command::new("ltnt random"));
+        event.commands.push(Command::new("ltnt undo"));
     }
 
     fn player_command(
@@ -886,8 +1175,9 @@ impl Hooks for LuckyTntMod {
                     .collect::<Vec<_>>()
                     .join(", ");
                 event.replies.push(Text::literal(format!(
-                    "Lucky TNT: {} TNTs! Categories: {cats}. Use /ltnt pack <cat> | /ltnt give <id> | /ltnt random",
-                    TNTS.len()
+                    "Lucky TNT: {} TNTs + {} dynamites + detonator! Packs: {cats}, dynamite. Use /ltnt pack <cat> | /ltnt give <id> | /ltnt random | /ltnt undo",
+                    TNTS.len(),
+                    DYNAMITES.len()
                 )));
             }
             "give" => {
@@ -900,15 +1190,21 @@ impl Hooks for LuckyTntMod {
                     return Flow::Cancel;
                 };
                 let Some(name) = parts.next() else {
-                    event.replies.push(Text::literal("Usage: /ltnt give <id> (or /ltnt pack <category>)"));
+                    event.replies.push(Text::literal("Usage: /ltnt give <id>"));
                     return Flow::Cancel;
                 };
                 let clean = name.strip_prefix("luckytnt:").unwrap_or(name);
-                if let Some((idx, def)) = TNTS.iter().enumerate().find(|(_, d)| d.id == clean) {
-                    let _ = player.give_stack(host, ItemStack::of(keys.items[idx]));
+                if clean == "detonator" {
+                    let _ = player.give_stack(host, ItemStack::of(keys.detonator_item));
+                    event.replies.push(Text::literal("Gave luckytnt:detonator"));
+                } else if let Some((idx, def)) = TNTS.iter().enumerate().find(|(_, d)| d.id == clean) {
+                    let _ = player.give_stack(host, ItemStack::of(keys.tnt_items[idx]));
                     event.replies.push(Text::literal(format!("Gave {MOD_ID}:{}", def.id)));
+                } else if let Some((idx, ddef)) = DYNAMITES.iter().enumerate().find(|(_, d)| d.id == clean) {
+                    let _ = player.give_stack(host, ItemStack::of(keys.dyn_items[idx]));
+                    event.replies.push(Text::literal(format!("Gave {MOD_ID}:{}", ddef.id)));
                 } else {
-                    event.replies.push(Text::literal(format!("Unknown TNT: {name}")));
+                    event.replies.push(Text::literal(format!("Unknown TNT/dynamite: {name}")));
                 }
             }
             "pack" => {
@@ -921,19 +1217,22 @@ impl Hooks for LuckyTntMod {
                     return Flow::Cancel;
                 };
                 let cat_name = parts.next().unwrap_or("");
+                if cat_name.eq_ignore_ascii_case("dynamite") {
+                    for &item_key in &keys.dyn_items {
+                        let _ = player.give_stack(host, ItemStack::of(item_key));
+                    }
+                    let _ = player.give_stack(host, ItemStack::of(keys.detonator_item));
+                    event.replies.push(Text::literal(format!("Gave {} dynamites + detonator!", keys.dyn_items.len())));
+                    return Flow::Cancel;
+                }
                 let Some(cat) = Category::from_slug(cat_name) else {
-                    let cats = Category::ALL
-                        .iter()
-                        .map(|c| c.slug())
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    event.replies.push(Text::literal(format!("Categories: {cats}")));
+                    event.replies.push(Text::literal("Packs: power, nuke, cluster, element, biome, build, mine, mob, weather, chaos, dynamite"));
                     return Flow::Cancel;
                 };
                 let mut given = 0;
                 for (idx, def) in TNTS.iter().enumerate() {
                     if def.category == cat {
-                        let _ = player.give_stack(host, ItemStack::of(keys.items[idx]));
+                        let _ = player.give_stack(host, ItemStack::of(keys.tnt_items[idx]));
                         given += 1;
                     }
                 }
@@ -949,11 +1248,27 @@ impl Hooks for LuckyTntMod {
                     return Flow::Cancel;
                 };
                 let idx = (next_rand_u32() as usize) % TNTS.len();
-                let _ = player.give_stack(host, ItemStack::of(keys.items[idx]));
+                let _ = player.give_stack(host, ItemStack::of(keys.tnt_items[idx]));
                 event.replies.push(Text::literal(format!("Random TNT: {MOD_ID}:{}", TNTS[idx].id)));
             }
+            "undo" => {
+                let snap = state().lock().ok().and_then(|mut s| s.last_snapshot.take());
+                let Some(snap) = snap else {
+                    event.replies.push(Text::literal("No saved explosion snapshot to restore."));
+                    return Flow::Cancel;
+                };
+                let Some(level) = host.level(&snap.dim) else {
+                    event.replies.push(Text::literal("Dimension not loaded."));
+                    return Flow::Cancel;
+                };
+                let count = snap.blocks.len();
+                for (pos, old_state) in snap.blocks {
+                    set_block_raw(level, host, pos, old_state);
+                }
+                event.replies.push(Text::literal(format!("Restored {count} blocks!")));
+            }
             _ => {
-                event.replies.push(Text::literal("Usage: /ltnt list | /ltnt give <id> | /ltnt pack <category> | /ltnt random"));
+                event.replies.push(Text::literal("Usage: /ltnt list | /ltnt give <id> | /ltnt pack <category|dynamite> | /ltnt random | /ltnt undo"));
             }
         }
         Flow::Cancel
@@ -968,7 +1283,7 @@ impl Hooks for LuckyTntMod {
             return;
         };
 
-        let (to_prime, due, ticking) = {
+        let (to_prime, due, ticking, thrown_batch) = {
             let Ok(mut st) = state().lock() else {
                 return;
             };
@@ -1000,9 +1315,71 @@ impl Hooks for LuckyTntMod {
                 }
             }
             st.active = keep_active;
-            (to_prime, due, ticking)
+
+            let mut thrown_batch = Vec::new();
+            let mut keep_thrown = Vec::new();
+            for d in st.thrown.drain(..) {
+                if d.dim == dim {
+                    thrown_batch.push(d);
+                } else {
+                    keep_thrown.push(d);
+                }
+            }
+            st.thrown = keep_thrown;
+
+            (to_prime, due, ticking, thrown_batch)
         };
 
+        // Simulate ballistic thrown dynamites with gravity & block collision raycast!
+        let mut keep_flying = Vec::new();
+        let mut dyn_hits = Vec::new();
+        for mut d in thrown_batch {
+            d.age += 1;
+            let next_pos = [
+                d.pos[0] + d.vel[0],
+                d.pos[1] + d.vel[1],
+                d.pos[2] + d.vel[2],
+            ];
+            let hit = level.clip(host, d.pos, next_pos, ClipBlock::Collider, ClipFluid::None);
+            if let Some(h) = hit.filter(|h| !h.miss) {
+                dyn_hits.push((
+                    d.tnt_index,
+                    [
+                        h.location[0].floor() as i32,
+                        h.location[1].floor() as i32,
+                        h.location[2].floor() as i32,
+                    ],
+                ));
+            } else if d.age >= 100 {
+                dyn_hits.push((
+                    d.tnt_index,
+                    [
+                        next_pos[0].floor() as i32,
+                        next_pos[1].floor() as i32,
+                        next_pos[2].floor() as i32,
+                    ],
+                ));
+            } else {
+                if let Some(keys) = KEYS.get() {
+                    send_particle(level, host, keys.smoke, next_pos, [0.05, 0.05, 0.05], 0.01, 2);
+                    if d.age % 2 == 0 {
+                        send_particle(level, host, keys.flame, next_pos, [0.04, 0.04, 0.04], 0.01, 1);
+                    }
+                }
+                d.pos = next_pos;
+                d.vel[1] -= 0.055; // gravity
+                d.vel[0] *= 0.99;
+                d.vel[2] *= 0.99;
+                keep_flying.push(d);
+            }
+        }
+        if !keep_flying.is_empty() {
+            if let Ok(mut st) = state().lock() {
+                st.thrown.extend(keep_flying);
+            }
+        }
+
+        // Prime sound
         let mut newly_active = Vec::new();
         for p in to_prime {
             let _ = level.play_sound(
@@ -1021,10 +1398,17 @@ impl Hooks for LuckyTntMod {
             }
         }
 
+        // Fuse warning particles + gentle gravity pull for Vortex TNTs!
         if let Some(keys) = KEYS.get() {
             for p in &ticking {
+                let c = [p.pos[0] as f64 + 0.5, p.pos[1] as f64 + 1.05, p.pos[2] as f64 + 0.5];
+                if TNTS[p.index].behavior == Behavior::Vortex {
+                    push_entities(level, host, c, 14.0, -0.22);
+                    if p.fuse % 2 == 0 {
+                        send_particle(level, host, keys.portal, c, [1.2, 1.2, 1.2], 0.08, 6);
+                    }
+                }
                 if p.fuse % 4 == 0 {
-                    let c = [p.pos[0] as f64 + 0.5, p.pos[1] as f64 + 1.05, p.pos[2] as f64 + 0.5];
                     send_particle(level, host, keys.smoke, c, [0.16, 0.1, 0.16], 0.02, 4);
                     if p.fuse < 20 {
                         send_particle(level, host, keys.flame, c, [0.22, 0.12, 0.22], 0.03, 4);
@@ -1033,14 +1417,29 @@ impl Hooks for LuckyTntMod {
             }
         }
 
+        // Detonate finished fuses
         let air = block_state(host, "minecraft:air");
         for p in &due {
             if !p.virtual_burst {
                 if let Some(air_state) = air {
-                    set_block(level, host, p.pos, air_state);
+                    set_block_raw(level, host, p.pos, air_state);
                 }
             }
             detonate_def(level, host, &TNTS[p.index], p);
+        }
+
+        // Detonate thrown dynamites on impact
+        for (tnt_index, pos) in dyn_hits {
+            let synth = PrimedTnt {
+                dim: dim.clone(),
+                pos,
+                index: tnt_index,
+                fuse: 0,
+                dir: [1, 0],
+                stage: 0,
+                virtual_burst: true,
+            };
+            detonate_def(level, host, &TNTS[tnt_index], &synth);
         }
     }
 }

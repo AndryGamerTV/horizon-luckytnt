@@ -1,0 +1,27 @@
+{
+  "title": "Lucky Dynamite",
+  "icon": "luckytnt:dynamite",
+  "items": [
+    "luckytnt:detonator",
+    "luckytnt:dynamite",
+    "luckytnt:dynamite_x5",
+    "luckytnt:dynamite_x20",
+    "luckytnt:cluster_dynamite",
+    "luckytnt:nuclear_dynamite",
+    "luckytnt:lava_dynamite",
+    "luckytnt:ice_dynamite",
+    "luckytnt:water_dynamite",
+    "luckytnt:tunnel_dynamite",
+    "luckytnt:meteor_dynamite",
+    "luckytnt:lightning_dynamite",
+    "luckytnt:bouncy_dynamite",
+    "luckytnt:attractor_dynamite",
+    "luckytnt:repulsor_dynamite",
+    "luckytnt:blink_dynamite",
+    "luckytnt:randomise_dynamite",
+    "luckytnt:obsidian_dynamite",
+    "luckytnt:firework_dynamite",
+    "luckytnt:creeper_dynamite",
+    "luckytnt:lucky_dynamite"
+  ]
+}
